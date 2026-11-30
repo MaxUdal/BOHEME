@@ -19,8 +19,8 @@ function catalogPagePath(category, brand = '', collection = '') {
   const brandSlug = catalogSlug(brand);
   const collectionSlug = catalogSlug(collection);
   if ((!section && !brandSlug) || (collection && !collectionSlug)) return '';
-  if (collectionSlug) return '/collection-' + [section,brandSlug,collectionSlug].join('--') + '.html';
-  return '/catalog-' + [section,brandSlug].filter(Boolean).join('-') + '.html';
+  if (collectionSlug) return './collection-' + [section,brandSlug,collectionSlug].join('--') + '.html';
+  return './catalog-' + [section,brandSlug].filter(Boolean).join('-') + '.html';
 }
 
 const componentCategories = {
