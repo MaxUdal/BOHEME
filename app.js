@@ -38,6 +38,7 @@ let consultation = false;
 const facetFields = [['color','Все цвета'], ['type','Все виды']];
 
 function addToCart(item) {
+  if (!hasCatalogPrice(item.price)) return;
   cart.set(item.id, (cart.get(item.id) || 0) + 1);
   saveCart();
   renderCart();
@@ -46,6 +47,8 @@ function addToCart(item) {
 const productHash = '#product=';
 const catalogHash = '#catalog?';
 const storefrontTitle = document.title;
+const landingSelection = document.body.classList.contains('catalogLanding') ? document.body.dataset : null;
+const landingTitle = byId('catalogTitle').textContent;
 let productDataReady = false;
 let catalogReturn = null;
 let productActionsObserver;
@@ -58,8 +61,19 @@ const finishSkuCodes = {
 };
 
 function indexProductColorVariants(products) {
+  // Boheme displays these smooth GLOW and GLOW SMOKE bowls as one model.
+  const glowColorSkus = ['810-GS-BR', '810-G-C', '810-G-GR', '810-GS-L', '810-G-OL', '810-GS-T'];
+  const glowColorsBySku = new Map();
   const groups = new Map();
   for (const item of products) {
+    const sku = item.sku?.trim().toUpperCase();
+    if (item.brand?.trim().toLowerCase() === 'boheme') {
+      if (glowColorSkus.includes(sku)) {
+        glowColorsBySku.set(sku, item);
+        continue;
+      }
+      if (sku === '810-G-BUR') continue;
+    }
     if (!item.sku || !item.color || !item.collection || item.sku.includes('+')) continue;
     const color = item.color.split(' (')[0].trim().toLowerCase();
     const tokens = item.sku.toLowerCase().split(/([-.])/);
@@ -78,6 +92,10 @@ function indexProductColorVariants(products) {
     if (group.length < 2 || new Set(group.map(item => item.color.trim().toLowerCase())).size !== group.length) continue;
     for (const item of group) variantsByProduct.set(item.id, group);
   }
+  const glowColors = glowColorSkus.map(sku => glowColorsBySku.get(sku)).filter(Boolean);
+  if (glowColors.length > 1) {
+    for (const item of glowColors) variantsByProduct.set(item.id, glowColors);
+  }
   return variantsByProduct;
 }
 
@@ -90,15 +108,28 @@ function productLink(item, label, className) {
   });
   return link;
 }
-function catalogLink(brand, collection = '') {
+function catalogLink(brand, collection = '', category = '') {
   const link = node('a',collection || brand,'productSpecLink');
   const params = new URLSearchParams({brand});
   if (collection) params.set('collection',collection);
-  link.href = catalogHash + params;
+  link.href = catalogPagePath(category,brand,collection) || catalogHash + params;
   return link;
 }
 function syncProductRoute() {
   const hash = window.location.hash;
+  const informationPage = {
+    '#home':landingSelection ? './' : '',
+    '#about':'about.html',
+    '#showrooms':'showrooms.html',
+    '#warranty':'warranty.html',
+    '#service-center':'service-center.html',
+    '#showroom-gagarina':'showrooms.html#showroom-gagarina',
+    '#showroom-beketova':'showrooms.html#showroom-beketova',
+  }[hash];
+  if (informationPage) {
+    window.location.replace(informationPage);
+    return;
+  }
   const page = byId('productPage');
   const wasOpen = !page.hidden;
   const isProduct = hash.startsWith(productHash);
@@ -159,6 +190,16 @@ function openProductMedia(media, index) {
   showProductMedia(index);
   byId('mediaDialog').showModal();
 }
+const reviewPhotos = [...document.querySelectorAll('.collectionReviewPhoto')];
+const reviewMedia = reviewPhotos.map(link => ({url:link.href,label:link.querySelector('img').alt}));
+reviewPhotos.forEach((link,index) => {
+  link.addEventListener('click',event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openProductMedia(reviewMedia,index);
+  });
+});
+
 function stepProductMedia(direction) {
   if (viewerMedia.length < 2) return;
   showProductMedia((viewerIndex + direction + viewerMedia.length) % viewerMedia.length);
@@ -190,15 +231,6 @@ viewerImage.addEventListener('error', () => {
   byId('mediaError').hidden = false;
 });
 
-const componentCategories = {
-  'крышка': 'Санфаянс',
-  'ножки': 'Мебель',
-  'полотенцедержатель': 'Полотенцесушители',
-};
-function componentCategory(item) {
-  const prefix = item.name.trim().toLowerCase().match(/^(крышка|ножки|полотенцедержатель)(?![\p{L}\p{N}])/u);
-  return prefix ? componentCategories[prefix[1]] : '';
-}
 function relatedComponents(item) {
   const collection = item.collection?.trim().toLowerCase();
   if (!collection || componentCategory(item)) return [];
@@ -209,37 +241,79 @@ function relatedComponents(item) {
     component.brand === item.brand &&
     component.collection?.trim().toLowerCase() === collection);
 }
-function collectionVideos(item) {
-  const collection = item.collection?.trim().toLowerCase();
-  if (item.brand === 'Armadi Art' && item.category === 'Мебель') {
-    if (collection === 'voi') {
-      return [{post:588,available:true,description:'Коллекция Armadi Art Voi с закруглёнными фасадами. Размеры: 80, 100, 120 и 140 см. Раковины из искусственного камня доступны в матовом и глянцевом белом цвете или в цвете тумбы. Корпус из МДФ, фурнитура Hettich, отделка полок экокожей и внутренняя подсветка.'}];
-    }
-    if (collection === 'ovale') {
-      return [{post:637,available:true,description:'Тумба Armadi Art Ovale в отделке Metallico Vision. В композиции также показаны смеситель Boheme Stick и унитаз Boheme Fiore.'}];
-    }
-    if (collection === 'minimal' || collection === 'minimal arte') {
-      return [{post:567,available:true,description:'Мебель Armadi Art Minimal Arte с фасадами из искусственного камня. Размеры — от 70 до 240 см, с разными вариантами оснащения.'}];
-    }
-  }
-  if (item.brand !== primaryBrand) return [];
-  if (item.category === 'Раковины' && collection === 'sole' &&
-      /^(?:комплект\s+)?раковина(?:\s|$)/iu.test(item.name.trim())) {
-    if (/^g(?:\s*\(|$)/i.test(item.color?.trim() || '')) {
-      return [{post:560,available:true,description:'Напольная раковина Boheme Sole в цвете Metallic Gold. В ролике показана напольная композиция.'}];
-    }
-    if (/\b(?:calacatta|nero\s+marquina)\b/i.test(item.color + ' ' + item.name)) {
-      return [{post:614,available:true,description:'Рифлёные раковины Boheme Sole в цветах Calacatta и Nero Marquina. В ролике показаны напольные композиции в этих цветах.'}];
-    }
-  }
-  if (item.category === 'Смесители' && collection === 'duo') {
-    return [{post:606,available:true,description:'Новый смеситель Boheme Duo — решение для ванной комнаты, представленное в нескольких цветах.'}];
-  }
-  if (item.category === 'Смесители' && collection === 'prestige') {
-    return [{post:565,available:true,description:'Смесители Boheme Prestige в цветах Brushed Nickel, Matt Gold, Gunmetal и Shiny Gunmetal.'}];
-  }
-  return [];
+const accessoryCollections = new Map([
+  ['stick',['uno']],
+  ['cell',['uno']],
+  ['duo',['uno']],
+  ['eterna',['uno']],
+  ['fusion',['uno','qubic']],
+  ['prestige',['uno']],
+  ['q',['q','qubic']],
+  ['quad',['q','qubic']],
+  ['qubic',['qubic']],
+  ['solo tech',['uno']],
+  ['spectre',['uno']],
+  ['stpectre',['uno']],
+  ['tech',['uno']],
+  ['venturo',['new venturo','q/new venturo']],
+  ['zodiac',['uno','q','qubic']],
+]);
+
+function matchingGlowPedestals(item) {
+  if (item.brand !== 'Boheme' || item.category !== 'Раковины' ||
+      item.collection?.trim().toLowerCase() !== 'glow' ||
+      /^комплект(?![\p{L}\p{N}])/iu.test(item.name.trim())) return [];
+  const sku = item.sku?.trim().toUpperCase();
+  const color = item.color?.trim().toLowerCase();
+  if (!sku || !color || !/^810-(?:RIB-)?GS?-[A-Z]+$/.test(sku)) return [];
+
+  // The pedestal adds BASE to the bowl's SKU and keeps its finish and texture codes.
+  const pedestalSku = sku.replace(/^810-/, '810-BASE-');
+  return catalog.products.filter(candidate =>
+    candidate.brand === item.brand &&
+    candidate.category === item.category &&
+    candidate.collection?.trim().toLowerCase() === 'glow' &&
+    candidate.color?.trim().toLowerCase() === color &&
+    candidate.sku?.trim().toUpperCase() === pedestalSku);
 }
+
+function matchingAccessories(item) {
+  if (!['Смесители','Душевые гарнитуры'].includes(item.category)) return [];
+  const normalize = value => value?.trim().replace(/\s+/g,' ').toLowerCase();
+  const collectionKey = value => normalize(value)?.replace(/\s*\/\s*/g,'/');
+  if (isBohemeCleaner(item)) return [];
+  const collection = collectionKey(item.collection);
+  const includeShowerParts = item.category === 'Смесители' && item.brand === 'Boheme' &&
+    (collection === 'zodiac' ||
+      /^смеситель (?:встроенный stick diamond|автоматический встроенный)(?![\p{L}\p{N}])/u.test(normalize(item.name)));
+  const color = normalize(item.color);
+  if (!color || (!collection && !includeShowerParts)) return [];
+  const collections = accessoryCollections.get(collection) || [collection];
+  const byCollection = new Map(collections.map(name => [name,[]]));
+
+  const showerParts = [];
+  const zodiacShowerPartSku = /^(?:420-2|422-HND|422-SET|625)-[A-Z]+$/i;
+  const showerPartName = /^(?:излив zodiac|лейка верхняя fusion|потолочный душ (?:2-х позиционный|(?:квадратный|круглый) 3-х функциональный))(?![\p{L}\p{N}])/u;
+  for (const accessory of catalog.products) {
+    if (accessory.id === item.id || accessory.brand !== item.brand || normalize(accessory.color) !== color || isBohemeCleaner(accessory)) continue;
+    if (accessory.category === 'Аксессуары') {
+      byCollection.get(collectionKey(accessory.collection))?.push(accessory);
+    } else if (includeShowerParts && accessory.category === 'Душевые гарнитуры' &&
+        (showerPartName.test(normalize(accessory.name)) ||
+          (collection === 'zodiac' && zodiacShowerPartSku.test(accessory.sku?.trim())))) {
+      showerParts.push(accessory);
+    }
+  }
+  const priority = accessory => {
+    const name = normalize(accessory.name);
+    if (name.startsWith('лейка верхняя fusion')) return 0;
+    if (name.startsWith('потолочный душ')) return 1;
+    return 2;
+  };
+  showerParts.sort((first,second) => priority(first) - priority(second));
+  return [...byCollection.values()].flat().concat(showerParts);
+}
+
 function renderProductGallery(item) {
   const photos = [item.photo, ...(item.photos || [])].filter(Boolean);
   const media = photos.map((url,index) => ({
@@ -247,30 +321,26 @@ function renderProductGallery(item) {
   }));
   if (item.diagram) media.push({url:item.diagram,label:'Схема — ' + item.name});
 
-  const clips = [...(productVideos.get(item.id) || []), ...collectionVideos(item)].filter(clip => clip.available);
-  const isGlowOlive = item.brand === primaryBrand && item.category === 'Раковины' &&
-    item.collection?.trim().toLowerCase() === 'glow' &&
-    item.color?.trim().toLowerCase() === 'olive' && /раковина/iu.test(item.name);
-  if (isGlowOlive && !clips.some(({post}) => post === 702)) {
-    clips.push({post:702,description:'Напольная раковина Boheme Glow в цвете Olive.'});
-  }
+  const clips = item.videos ?? [];
 
   const gallery = node('div',null,'detailGallery');
   const stage = node('div',null,'galleryStage');
   const controls = node('div',null,'galleryChoices');
   controls.setAttribute('role','group');
   controls.setAttribute('aria-label','Фото, видео и схема товара');
-  const caption = node('p',null,'productVideoCaption');
-  caption.hidden = true;
+  const videoFile = node('a','Открыть исходный видеофайл','productVideoCaption');
+  videoFile.target = '_blank';
+  videoFile.rel = 'noopener';
+  videoFile.hidden = true;
   const placeholder = node('div','Фото отсутствует','productVisual');
   stage.append(placeholder);
-  gallery.append(stage,controls,caption);
+  gallery.append(stage,controls,videoFile);
 
-  function select(button, content, description = '') {
+  function select(button, content, videoUrl = '') {
     stage.querySelector('video')?.pause();
     stage.replaceChildren(content);
-    caption.textContent = description;
-    caption.hidden = !description;
+    videoFile.href = videoUrl;
+    videoFile.hidden = !videoUrl;
     for (const choice of controls.querySelectorAll('[aria-pressed]')) {
       choice.setAttribute('aria-pressed',String(choice === button));
     }
@@ -289,10 +359,9 @@ function renderProductGallery(item) {
     select(button,enlarge);
   }
 
-  function addThumbnail(url, label, onClick, isVideo = false) {
+  function addThumbnail(url, label, onClick) {
     const button = action(null,onClick,'outline');
     button.setAttribute('aria-label',label);
-    if (isVideo) button.classList.add('galleryVideoChoice');
     const thumb = node('img');
     thumb.alt = '';
     thumb.loading = 'lazy';
@@ -307,22 +376,6 @@ function renderProductGallery(item) {
     button.setAttribute('aria-pressed','false');
   });
 
-  clips.forEach(({post,description},index) => {
-    const poster = './video-poster-' + (post === 598 ? 564 : post) + '.jpg';
-    const label = 'Видео ' + (index + 1) + ' — ' + item.name;
-    const button = addThumbnail(poster,label,() => {
-      const video = node('video',null,'detailVideo');
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = 'none';
-      video.poster = poster;
-      video.src = post === 702 ? './glow-olive.mp4' : post === 558 ? './boheme-648.mp4' : './product-video-' + (post === 598 ? 564 : post) + '.mp4';
-      video.setAttribute('aria-label',label);
-      select(button,video,description);
-    },true);
-    button.setAttribute('aria-pressed','false');
-  });
-
   if (item.diagram) {
     const index = photos.length;
     const scheme = addThumbnail(item.diagram,'Увеличить схему — ' + item.name,() => {
@@ -333,7 +386,24 @@ function renderProductGallery(item) {
     scheme.classList.add('gallerySchemeChoice');
     scheme.append(node('span','Схема'));
   }
+
+  clips.forEach((url,index) => {
+    const label = clips.length > 1 ? 'Видео ' + (index + 1) : 'Видео';
+    const button = action(label,() => {
+      const video = node('video',null,'detailVideo');
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      video.src = url;
+      video.setAttribute('aria-label',label + ' — ' + item.name);
+      select(button,video,url);
+    },'outline supplierVideoChoice');
+    button.setAttribute('aria-pressed','false');
+    controls.append(button);
+  });
+
   if (photos.length) selectPhoto(0,controls.firstChild);
+  else controls.querySelector('.supplierVideoChoice')?.click();
   controls.hidden = !clips.length && media.length <= 1 && !item.diagram;
   return gallery;
 }
@@ -367,10 +437,211 @@ function renderProductColors(item) {
   return section;
 }
 
+function productPrice(item) {
+  return formatCatalogPrice(item.price,money);
+}
+
+function productPurchase(item) {
+  return hasCatalogPrice(item.price) ? action('В корзину',() => addToCart(item)) :
+    action('Уточнить цену',() => openRequest(true,item));
+}
+
+function isZodiacConfiguratorModel(item) {
+  return item.brand === 'Boheme' && item.category === 'Смесители' &&
+    /^132-SYS-[A-Z]+$/i.test(item.sku);
+}
+
+function openZodiacConfigurator(initialItem) {
+  const desktop = matchMedia('(min-width: 1024px)');
+  if (!desktop.matches) return;
+  const models = catalog.products.filter(isZodiacConfiguratorModel);
+  const dialog = node('dialog',null,'zodiacConfigurator');
+  dialog.setAttribute('closedby','any');
+  dialog.setAttribute('aria-labelledby','zodiacConfiguratorTitle');
+  const close = action('',() => dialog.close(),'requestClose');
+  close.setAttribute('aria-label','Закрыть конфигуратор');
+  const closeBox = node('div',null,'close');
+  closeBox.append(close);
+  const heading = node('h2','Комплект Boheme Zodiac');
+  heading.id = 'zodiacConfiguratorTitle';
+  const description = node('p','Тестовая версия · смеситель 132-SYS с ручным душем');
+  const layout = node('div',null,'zodiacConfigLayout');
+  const preview = node('ul',null,'zodiacConfigPreview');
+  preview.setAttribute('aria-label','Выбранные товары');
+  const visual = node('div',null,'zodiacConfigVisual');
+  const viewerHost = node('div',null,'zodiacViewer');
+  viewerHost.append(node('p','Загружаем 3D-вид…'));
+  const viewerHeading = node('h3','Интерактивная схема 3D · Zodiac 132-SYS');
+  visual.append(viewerHeading,viewerHost,node('p','3D-модели упрощены. Точный вид выбранных артикулов — на фотографиях ниже.','zodiacViewerCaption'),node('h3','Выбранные товары'),preview);
+  let viewer;
+  let viewerSelection;
+  const controls = node('div',null,'zodiacConfigControls');
+  const finish = node('select');
+  finish.replaceChildren(...models.map(item => new Option(item.color || item.sku,item.id)));
+  finish.value = initialItem.id;
+  const finishLabel = node('label','Отделка смесителя');
+  finishLabel.append(finish);
+  const partsGrid = node('div',null,'zodiacConfigParts');
+  controls.append(finishLabel,partsGrid);
+  const slots = [
+    {id:'upper',label:'Верхний душ',empty:'Без верхнего душа',types:['верхний душ','потолочный душ']},
+    {id:'spout',label:'Излив',empty:'Без излива',types:['излив']},
+  ];
+  const selection = new Map();
+  const total = node('p',null,'zodiacConfigTotal');
+  total.setAttribute('role','status');
+  const help = node('p',null,'zodiacConfigHelp');
+  const phone = node('a','Позвонить в магазин','outline');
+  phone.href = 'tel:+78314237557';
+  phone.hidden = true;
+  const quote = node('div',null,'zodiacQuote');
+  quote.hidden = true;
+  const selectionText = node('textarea');
+  selectionText.readOnly = true;
+  selectionText.setAttribute('aria-label','Артикулы выбранного комплекта');
+  selectionText.rows = 4;
+  const copyStatus = node('p');
+  copyStatus.setAttribute('role','status');
+  const copySelection = action('Скопировать список',async () => {
+    try {
+      await navigator.clipboard.writeText(selectionText.value);
+      copyStatus.textContent = 'Список скопирован.';
+    } catch {
+      selectionText.focus();
+      selectionText.select();
+      copyStatus.textContent = 'Список выделен. Скопируйте его обычной командой копирования.';
+    }
+  },'outline');
+  quote.append(selectionText,copySelection,phone,copyStatus);
+  let selected = [];
+  const submit = action('В корзину',() => {
+    if (selected.length === 1 && hasCatalogPrice(selected[0].price)) {
+      addToCart(selected[0]);
+      dialog.close();
+      openRequest(false);
+      return;
+    }
+    phone.hidden = false;
+    quote.hidden = false;
+    copySelection.focus();
+  });
+  controls.append(total,help,submit,quote);
+  layout.append(visual,controls);
+  dialog.append(closeBox,heading,description,layout);
+
+  function renderZodiacSelection() {
+    const mixer = models.find(item => item.id === finish.value);
+    const parts = matchingAccessories(mixer).filter(item => item.category === 'Душевые гарнитуры');
+    const selectedParts = [];
+    const groups = slots.map(slot => {
+      const options = parts.filter(item => slot.types.includes(item.type?.trim().toLowerCase()));
+      const current = options.find(item => item.id === selection.get(slot.id));
+      if (current) selectedParts.push(current);
+      else selection.delete(slot.id);
+
+      const group = node('section');
+      const label = node('h3',slot.label);
+      label.id = 'zodiac-option-' + slot.id;
+      group.setAttribute('aria-labelledby',label.id);
+      group.append(label);
+      if (!options.length) {
+        group.append(node('p','В этой отделке вариантов нет.','zodiacConfigEmpty'));
+        return group;
+      }
+      const choices = node('div',null,'zodiacConfigChoices');
+      for (const item of [null,...options]) {
+        const id = item?.id ?? '';
+        const choice = action('',() => {
+          if (item) selection.set(slot.id,id);
+          else selection.delete(slot.id);
+          renderZodiacSelection();
+          [...partsGrid.querySelectorAll('button')].find(button =>
+            button.dataset.slot === slot.id && button.dataset.productId === id)?.focus();
+        },'outline zodiacConfigChoice');
+        choice.dataset.slot = slot.id;
+        choice.dataset.productId = id;
+        choice.setAttribute('aria-pressed',String(item ? current === item : !current));
+        if (item) {
+          const photo = node('span',null,'zodiacConfigPhoto');
+          const fallback = node('span','Нет фото','zodiacConfigPhotoFallback');
+          photo.append(fallback);
+          if (item.photo) {
+            const image = node('img');
+            image.src = item.photo;
+            image.alt = '';
+            image.addEventListener('error',() => image.remove(),{once:true});
+            photo.append(image);
+          }
+          choice.append(photo,node('strong',item.name),node('small',item.sku + ' · ' + productPrice(item)));
+        } else {
+          choice.classList.add('zodiacConfigNoPart');
+          choice.textContent = slot.empty;
+        }
+        choices.append(choice);
+      }
+      group.append(choices);
+      return group;
+    });
+    partsGrid.replaceChildren(...groups);
+    selected = [mixer,...selectedParts];
+    const upperPart = selectedParts.find(item => item.id === selection.get('upper'));
+    viewerSelection = {sku:mixer.sku,upperSku:upperPart?.sku};
+    viewer?.update(viewerSelection);
+    preview.replaceChildren(...selected.map(item => {
+      const row = node('li');
+      if (item.photo) {
+        const image = node('img');
+        image.src = item.photo;
+        image.alt = '';
+        image.addEventListener('error',() => image.remove(),{once:true});
+        row.append(image);
+      }
+      const copy = node('div');
+      const status = item.inStock ? 'В наличии' :
+        item.expectedStock ? 'Ожидается ' + item.expectedStock : 'Наличие уточняется';
+      copy.append(node('strong',item.name),node('p','Арт. ' + item.sku + ' · ' + status),
+        node('p',productPrice(item)));
+      row.append(copy);
+      return row;
+    }));
+    const priced = selected.every(item => hasCatalogPrice(item.price));
+    total.textContent = priced ? 'Итого ' + money.format(selected.reduce((sum,item) => sum + item.price,0)) :
+      'Цена комплекта по запросу';
+    help.textContent = selectedParts.length
+      ? 'Подбор выполнен по отделке. Перед покупкой комплектующих уточните совместимость.'
+      : 'Ручной душ уже входит в комплект смесителя.';
+    submit.textContent = selectedParts.length ? 'Уточнить совместимость' :
+      priced ? 'В корзину' : 'Уточнить цену';
+    phone.hidden = true;
+    quote.hidden = true;
+    copyStatus.textContent = '';
+    selectionText.value = ['Комплект Boheme Zodiac',...selected.map(item => item.sku + ' — ' + item.name),
+      total.textContent].join('\n');
+  }
+  finish.addEventListener('change',renderZodiacSelection);
+  const closeOnCompact = event => { if (!event.matches) dialog.close(); };
+  desktop.addEventListener('change',closeOnCompact);
+  dialog.addEventListener('close',() => {
+    desktop.removeEventListener('change',closeOnCompact);
+    viewer?.dispose();
+    dialog.remove();
+  },{once:true});
+  renderZodiacSelection();
+  document.body.append(dialog);
+  dialog.showModal();
+  import('./zodiac-viewer.js?v=3').then(({mountZodiacViewer}) => {
+    if (!dialog.open) return;
+    viewer = mountZodiacViewer(viewerHost);
+    viewer.update(viewerSelection);
+  }).catch(() => {
+    if (dialog.open) viewerHost.replaceChildren(node('p','3D-вид недоступен в этом браузере. Ниже доступны фото выбранных товаров.'));
+  });
+}
+
 function renderProductPage(item) {
   const categoryLink = byId('breadcrumbCategory');
   categoryLink.textContent = item.category;
-  categoryLink.href = catalogHash + new URLSearchParams({category:item.category});
+  categoryLink.href = catalogPagePath(item.category) || catalogHash + new URLSearchParams({category:item.category});
   byId('breadcrumbProduct').textContent = item.name;
   const title = node('h1',item.name);
   title.id = 'detailTitle';
@@ -380,52 +651,161 @@ function renderProductPage(item) {
   const colors = renderProductColors(item);
   if (colors) info.append(colors);
   const actions = node('div',null,'detailActions');
-  const add = action('В корзину',() => addToCart(item));
-  actions.append(node('strong',money.format(item.price)),add);
+  const add = productPurchase(item);
+  actions.append(node('strong',productPrice(item)),add);
   const warranty = node('a','Гарантия','productWarranty');
-  warranty.href = '#warranty';
+  warranty.href = item.brand === 'Boheme' && item.category === 'Смесители'
+    ? 'warranty.html#boheme-faucets'
+    : 'warranty.html#warranty-contact';
   const help = node('div',null,'productHelp');
-  help.append(action('Уточнить наличие',() => openRequest(true,item),'productConsultation'),warranty);
+  const availability = item.inStock
+    ? node('span','В наличии','productStock')
+    : item.expectedStock
+      ? node('span','Ожидается ' + item.expectedStock,'productStock expectedStock')
+      : action('Уточнить наличие',() => openRequest(true,item),'productConsultation');
+  if (item.inStock) availability.title = 'На складе поставщика в Москве';
+  if (item.expectedStock) availability.title = 'По данным поставщика';
+  help.append(availability,warranty);
   info.append(actions,help);
+  if (isZodiacConfiguratorModel(item)) {
+    const configure = action('Собрать комплект · тестовая версия',() => openZodiacConfigurator(item),'outline zodiacConfigTrigger');
+    configure.setAttribute('aria-haspopup','dialog');
+    info.append(configure);
+  }
+  for (const [index,url] of (item.instructions ?? []).entries()) {
+    const suffix = item.instructions.length > 1 ? ' ' + (index + 1) : '';
+    const format = new URL(url).pathname.split('.').at(-1).toUpperCase();
+    const link = node('a','Инструкция по установке' + suffix + ' · ' + format,'productInstruction');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    info.append(link);
+  }
   const layout = node('div',null,'productLayout');
   const gallery = renderProductGallery(item);
+  const glowPedestals = matchingGlowPedestals(item);
+  if (glowPedestals.length === 1) {
+    const pedestal = glowPedestals[0];
+    const price = hasCatalogPrice(item.price) && hasCatalogPrice(pedestal.price)
+      ? money.format(item.price + pedestal.price)
+      : 'Цена по запросу';
+    const summary = node('p',null,'glowBundlePrice');
+    summary.append('Комплект: раковина + пьедестал',node('strong',price));
+    info.append(summary);
+  }
+  const specs = item.specs || [];
+  const weightIndex = specs.findIndex(([label]) => label.trim().toLowerCase() === 'вес');
+  const split = Math.max(0,weightIndex);
   const fields = [
     ['Бренд',item.brand], ['Артикул',item.sku], ['Цвет',item.color], ['Вид',item.type],
-    ['Коллекция',item.collection], ['Материал',item.material], ...(item.specs || []),
-  ].filter(([, value]) => value);
-  if (fields.length) {
-    const details = node('dl',null,'productSpecs');
-    for (const [label, value, unit] of fields) {
-      const content = node('dd');
-      if (label === 'Бренд') content.append(catalogLink(item.brand));
-      else if (label === 'Коллекция') content.append(catalogLink(item.brand,value));
-      else content.textContent = unit ? value + ' ' + unit : value;
-      details.append(node('dt',label),content);
+    ['Коллекция',item.collection], ['Материал',item.material], ...specs.slice(0,split),
+  ].filter(([,value]) => value);
+  const measurements = specs.slice(split).filter(([,value]) => value);
+  if (fields.length || measurements.length) {
+    function specList(rows) {
+      const list = node('dl',null,'productSpecs');
+      for (const [label,value,unit] of rows) {
+        const content = node('dd');
+        if (label === 'Бренд') content.append(catalogLink(item.brand));
+        else if (label === 'Коллекция') content.append(catalogLink(item.brand,value,item.category));
+        else content.textContent = unit ? value + ' ' + unit : value;
+        list.append(node('dt',label),content);
+      }
+      return list;
     }
-    info.append(node('h2','Характеристики'),details);
+
+    info.append(node('h2','Характеристики'));
+    if (fields.length) info.append(specList(fields));
+    if (measurements.length) {
+      const disclosure = node('details',null,'productSpecsDisclosure');
+      const summary = node('summary','Показать все характеристики');
+      disclosure.append(summary,specList(measurements));
+      disclosure.addEventListener('toggle',() => {
+        summary.textContent = disclosure.open ? 'Свернуть характеристики' : 'Показать все характеристики';
+      });
+      info.append(disclosure);
+    }
   }
   layout.append(gallery,info);
   const detail = byId('productDetail');
   detail.replaceChildren(layout);
   const quickPurchase = node('div',null,'mobilePurchase');
   quickPurchase.hidden = true;
-  quickPurchase.append(node('strong',money.format(item.price)),action('В корзину',() => addToCart(item)));
+  quickPurchase.append(node('strong',productPrice(item)),productPurchase(item));
   detail.append(quickPurchase);
   productActionsObserver = new IntersectionObserver(([entry]) => {
     quickPurchase.hidden = entry.isIntersecting || entry.boundingClientRect.top >= 0;
   });
   productActionsObserver.observe(add);
-  const related = relatedComponents(item);
-  if (related.length) {
+  const careProducts = ['Смесители','Душевые гарнитуры'].includes(item.category) && !isBohemeCleaner(item)
+    ? catalog.products.filter(isBohemeCleaner)
+    : [];
+  const furnitureHandles = item.brand === 'Armadi Art' && item.category === 'Мебель' &&
+    catalogSlug(item.collection || '') === 'neoart' && !isNeoArtCaroHandle(item)
+    ? catalog.products.filter(isNeoArtCaroHandle)
+    : [];
+  for (const [id,title,products] of [
+    ['matchingAccessoriesTitle','С этим товаром покупают',[...matchingAccessories(item),...glowPedestals,...careProducts,...furnitureHandles]],
+    ['relatedProductsTitle','Сопутствующие товары',relatedComponents(item)],
+  ]) {
+    if (!products.length) continue;
     const section = node('section',null,'relatedProducts');
-    const heading = node('h2','Сопутствующие товары');
-    heading.id = 'relatedProductsTitle';
-    section.setAttribute('aria-labelledby',heading.id);
-    const list = node('div',null,'products');
-    list.append(...related.map(productTile));
-    section.append(heading,list);
+    const heading = node('h2',title);
+    heading.id = id;
+    section.setAttribute('aria-labelledby',id);
+    section.append(heading);
+    if (id === 'matchingAccessoriesTitle' && !glowPedestals.length && !furnitureHandles.length) {
+      for (const [category,listId] of [
+        ['Аксессуары','recommendedAccessories'],
+        ['Душевые гарнитуры','recommendedShowerParts'],
+      ]) {
+        const matching = products.filter(product => product.category === category && !isBohemeCleaner(product));
+        if (matching.length) section.append(recommendationGroup(category,listId,matching));
+      }
+      if (careProducts.length) section.append(recommendationGroup('Уход за сантехникой','recommendedCare',careProducts));
+    } else {
+      const list = node('div',null,'products');
+      list.append(...products.map(productTile));
+      section.append(list);
+    }
     detail.append(section);
   }
+}
+
+function recommendationGroup(title,id,products) {
+  const group = node('section',null,'recommendationGroup');
+  const header = node('div',null,'recommendationGroupHeader');
+  const heading = node('h3',title);
+  heading.id = id + 'Title';
+  group.setAttribute('aria-labelledby',heading.id);
+  header.append(heading);
+
+  const list = node('div',null,'products');
+  list.id = id;
+  list.append(...products.slice(0,4).map(productTile));
+  if (products.length > 4) {
+    const expandLabel = 'Показать все (' + products.length + ')';
+    let expanded = false;
+    let extraCards;
+    const toggle = action(expandLabel,() => {
+      expanded = !expanded;
+      toggle.setAttribute('aria-expanded',String(expanded));
+      toggle.textContent = expanded ? 'Свернуть' : expandLabel;
+      toggle.setAttribute('aria-label',toggle.textContent + ' — ' + title);
+      if (expanded) {
+        extraCards ||= products.slice(4).map(productTile);
+        list.append(...extraCards);
+      } else {
+        extraCards.forEach(card => card.remove());
+      }
+    },'outline recommendationToggle');
+    toggle.setAttribute('aria-controls',id);
+    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-label',expandLabel + ' — ' + title);
+    header.append(toggle);
+  }
+  group.append(header,list);
+  return group;
 }
 
 function node(tag, value, className) {
@@ -453,7 +833,6 @@ function toast(value) {
   toastTimer = setTimeout(() => { message.hidden = true; }, 1900);
 }
 function resetCatalogPrice() {
-  byId('priceRange').value = '';
   byId('priceFrom').value = '';
   byId('priceTo').value = '';
 }
@@ -488,20 +867,33 @@ function initCatalog() {
     const categories = node('ul',null,'brandCategoryList');
     for (const category of directory.categories) {
       const item = node('li');
-      const button = action(category,() => showSelection(directory.name,category),'categoryLink');
-      item.append(button);
+      const link = node('a',category,'categoryLink');
+      link.href = catalogPagePath(category,directory.name);
+      item.append(link);
       categories.append(item);
     }
-    section.append(header,categories,action('Весь каталог ' + directory.name,() => showSelection(directory.name),'outline'));
+    const fullCatalog = node('a','Весь каталог ' + directory.name,'outline');
+    fullCatalog.href = catalogPagePath('',directory.name);
+    section.append(header,categories,fullCatalog);
     return section;
   }));
   refreshCatalog(true);
 }
 function refreshCatalog(resetFacets = false, collection = byId('collection').value, brand = byId('brand').value) {
   catalogPages = 1;
+  const fixed = landingSelection && !byId('search').value.trim();
+  for (const field of ['category','brand','collection']) {
+    byId(field).disabled = Boolean(fixed && landingSelection[field]);
+  }
+  if (fixed) {
+    byId('category').value = landingSelection.category || byId('category').value;
+    brand = landingSelection.brand || brand;
+    collection = landingSelection.collection || collection;
+  }
   const category = byId('category').value;
   for (const tile of byId('shopfrontCategories').children) {
-    tile.setAttribute('aria-pressed', String(tile.dataset.category === category));
+    if (tile.dataset.category === category) tile.setAttribute('aria-current','page');
+    else tile.removeAttribute('aria-current');
   }
   const categoryProducts = category
     ? storefrontProducts.filter(item => item.category === category)
@@ -522,7 +914,10 @@ function refreshCatalog(resetFacets = false, collection = byId('collection').val
   fillSelect('collection','Все коллекции',collections);
   const collectionFilter = byId('collection');
   collectionFilter.hidden = collections.length === 0;
-  if (collections.includes(collection)) collectionFilter.value = collection;
+  const matchingCollection = fixed && landingSelection.collection
+    ? collections.find(value => catalogSlug(value) === catalogSlug(collection))
+    : collection;
+  if (collections.includes(matchingCollection)) collectionFilter.value = matchingCollection;
   const scope = collectionFilter.value
     ? brandProducts.filter(item => item.collection === collectionFilter.value)
     : brandProducts;
@@ -572,7 +967,8 @@ function renderShopfront() {
     const product = pick(primaryBrand,category) || pick('Armadi Art',category);
     const photo = categoryPhotos.get(category) ?? product?.photo;
     const label = category === 'Мебель' ? 'Мебель для ванной' : category;
-    const tile = action(null,() => showSelection('',category),'shopfrontTile');
+    const tile = node('a',null,'shopfrontTile');
+    tile.href = catalogPagePath(category);
     tile.dataset.category = category;
     const placeholder = node('span',null,'shopfrontTilePlaceholder');
     placeholder.setAttribute('aria-hidden','true');
@@ -597,56 +993,78 @@ function catalogPageLimit(columns, pages) {
   return Math.ceil(catalogBatchSize / columns) * columns * pages;
 }
 function catalogPriceRange() {
-  const preset = byId('priceRange').value;
-  const custom = preset === 'custom';
   const from = byId('priceFrom');
   const to = byId('priceTo');
-  const min = custom && from.value !== '' ? from.valueAsNumber : -Infinity;
-  const max = custom && to.value !== '' ? to.valueAsNumber : Infinity;
-  const invalid = custom && (!from.validity.valid || !to.validity.valid || min > max);
-  byId('customPrice').hidden = !custom;
+  const min = from.value === '' ? -Infinity : from.valueAsNumber;
+  const max = to.value === '' ? Infinity : to.valueAsNumber;
+  const invalid = !from.validity.valid || !to.validity.valid || min > max;
   byId('priceError').hidden = !invalid;
-
-  if (preset === 'low') return [-Infinity, 9999];
-  if (preset === 'mid') return [10000, 30000];
-  if (preset === 'high') return [30001, Infinity];
-  return invalid ? [-Infinity, Infinity] : [min, max];
+  from.setAttribute('aria-invalid', String(invalid));
+  to.setAttribute('aria-invalid', String(invalid));
+  return {min, max, invalid};
 }
-function renderActiveFilters() {
+
+function updatePriceHints(products, keepVisible) {
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const {price} of products) {
+    if (!hasCatalogPrice(price)) continue;
+    const rounded = Math.round(price);
+    lowest = Math.min(lowest, rounded);
+    highest = Math.max(highest, rounded);
+  }
+  byId('customPrice').hidden = !keepVisible && lowest >= highest;
+  byId('priceFrom').placeholder = Number.isFinite(lowest) ? lowest.toLocaleString('ru') : '';
+  byId('priceTo').placeholder = Number.isFinite(highest) ? highest.toLocaleString('ru') : '';
+}
+
+function clearCatalogPrice() {
+  resetCatalogPrice();
+  catalogPages = 1;
+  renderCatalog();
+  (byId('customPrice').hidden ? byId('search') : byId('priceFrom')).focus({preventScroll:true});
+}
+
+function renderActiveFilters(filterPrice) {
   const filterBar = byId('activeFilters');
   const badges = [];
-  for (const id of ['category','brand','collection','color','type','priceRange']) {
+  for (const id of ['category','brand','collection','color','type']) {
     const field = byId(id);
-    if (!field.value) continue;
-    let label = field.selectedOptions[0].textContent;
-    if (id === 'priceRange' && field.value === 'custom') {
-      label = [
-        byId('priceFrom').value && 'от ' + Number(byId('priceFrom').value).toLocaleString('ru') + ' ₽',
-        byId('priceTo').value && 'до ' + Number(byId('priceTo').value).toLocaleString('ru') + ' ₽',
-      ].filter(Boolean).join(' ') || label;
-    }
+    if (!field.value || field.disabled) continue;
+    const label = field.selectedOptions[0].textContent;
     const badge = action(label + ' ×',() => {
       field.value = '';
-      field.dispatchEvent(new Event(['color','type','priceRange'].includes(id) ? 'input' : 'change'));
+      field.dispatchEvent(new Event(['color','type'].includes(id) ? 'input' : 'change'));
     },'filterChip');
     badge.setAttribute('aria-label','Снять фильтр: ' + label);
     badges.push(badge);
   }
+  if (filterPrice) {
+    const label = [
+      byId('priceFrom').value && 'от ' + money.format(byId('priceFrom').value),
+      byId('priceTo').value && 'до ' + money.format(byId('priceTo').value),
+    ].filter(Boolean).join(' ');
+    const badge = action(label + ' ×',clearCatalogPrice,'filterChip');
+    badge.setAttribute('aria-label','Сбросить цену: ' + label);
+    badges.push(badge);
+  }
   filterBar.hidden = badges.length === 0;
   filterBar.replaceChildren(...badges);
-  byId('filterReset').hidden = badges.length === 0 && !byId('search').value.trim();
+  byId('filterReset').hidden = badges.length === 0 && !byId('search').value.trim() && byId('priceError').hidden;
 }
 function renderCatalog() {
+  if (landingSelection && !productDataReady && !catalog.products.length) return;
   const query = byId('search').value.trim().toLocaleLowerCase('ru');
   const skuQuery = query.match(/^(?:артикул|арт)(?:\.\s*|\s+|\s*[:№]\s*)(?:[:№]\s*)?([^\s].*)$/)?.[1];
   const search = skuQuery ?? query;
   const selectedBrand = byId('brand').value;
   const category = byId('category').value;
   const collection = byId('collection').value;
+  const fixedCollection = !search && landingSelection?.collection;
   const color = byId('color').value;
   const type = byId('type').value;
-  const [minPrice, maxPrice] = catalogPriceRange();
-  const filterPrice = Number.isFinite(minPrice) || Number.isFinite(maxPrice);
+  const {min, max, invalid} = catalogPriceRange();
+  const filterPrice = !invalid && (Number.isFinite(min) || Number.isFinite(max));
   const isGeneralCatalog = !filterPrice && !search && !selectedBrand && !category && !collection && !color && !type;
   const shuffleCategory = Boolean(category && !search);
   let sourceProducts = storefrontProducts;
@@ -655,22 +1073,29 @@ function renderCatalog() {
   } else if (isGeneralCatalog || shuffleCategory) {
     sourceProducts = shuffledCatalogProducts;
   }
-  const products = sourceProducts.filter(item => (
+  const candidates = sourceProducts.filter(item => (
     (!selectedBrand || item.brand === selectedBrand) &&
     (!category || item.category === category) &&
-    (!collection || item.collection === collection) &&
+    (fixedCollection
+      ? catalogSlug(item.collection || '') === catalogSlug(fixedCollection)
+      : !collection || item.collection === collection) &&
     (!color || item.color === color) &&
     (!type || item.type === type) &&
-    (!filterPrice || (Math.round(item.price) >= minPrice && Math.round(item.price) <= maxPrice)) &&
-    (skuQuery ? item.sku : item.name + ' ' + item.sku).toLocaleLowerCase('ru').includes(search)
+    (skuQuery ? item.sku || (isBohemeCleaner(item) ? item.name : '') : item.name + ' ' + item.sku).toLocaleLowerCase('ru').includes(search)
   ));
+  updatePriceHints(candidates,filterPrice || invalid);
+  const products = filterPrice ? candidates.filter(item => {
+    const price = Math.round(item.price);
+    return hasCatalogPrice(item.price) && price >= min && price <= max;
+  }) : candidates;
+  byId('priceReset').hidden = !filterPrice || products.length > 0;
   if (!shuffleCategory) {
     const isExactSku = item => search && item.sku.toLocaleLowerCase('ru') === search ? 1 : 0;
     products.sort((a,b) => isExactSku(b) - isExactSku(a) ||
       Number(b.brand === primaryBrand) - Number(a.brand === primaryBrand));
   }
   byId('empty').hidden = !catalog.products.length || products.length > 0;
-  byId('catalogTitle').textContent = category || 'Каталог';
+  byId('catalogTitle').textContent = landingSelection ? landingTitle : category || 'Каталог';
   const categoryPhoto = byId('catalogCategoryPhoto');
   const categoryPhotoSource = categoryPhotos.get(category);
   categoryPhoto.hidden = !categoryPhotoSource;
@@ -684,14 +1109,21 @@ function renderCatalog() {
   const sort = byId('catalogSort').value;
   if (sort) {
     const direction = sort === 'asc' ? 1 : -1;
-    ordered.sort((a,b) => direction * (a.price - b.price));
+    ordered.sort((a,b) => {
+      const aHasPrice = hasCatalogPrice(a.price);
+      const bHasPrice = hasCatalogPrice(b.price);
+      if (!aHasPrice || !bHasPrice) return Number(bHasPrice) - Number(aHasPrice);
+      return direction * (a.price - b.price);
+    });
+  } else if (!search && [fixedCollection,collection].some(value => value?.trim().toLowerCase() === 'glow')) {
+    ordered.sort(glowSetOrder);
   } else if (filterPrice && !collection) {
     ordered = catalogOrder(products,'collection');
   } else if (!category && !search) {
     ordered = catalogOrder(products);
   }
   grid.replaceChildren(...ordered.slice(0,visibleLimit).map(productTile));
-  renderActiveFilters();
+  renderActiveFilters(filterPrice);
 }
 function productTile(item) {
   const card = node('article', null, 'product');
@@ -711,14 +1143,16 @@ function productTile(item) {
   card.append(photoLink);
   const info = node('div', null, 'info');
   const bottom = node('div', null, 'productEnd');
-  const add = action('В корзину', () => addToCart(item));
-  add.setAttribute('aria-label', 'В корзину: ' + item.name);
-  add.classList.add('tileAdd');
-  add.textContent = '';
-  const icon = byId('basket').querySelector('svg').cloneNode(true);
-  icon.classList.add('tileAddIcon');
-  add.append(node('span','В корзину','tileAddLabel'),icon);
-  bottom.append(node('strong', money.format(item.price)),add);
+  const add = productPurchase(item);
+  if (hasCatalogPrice(item.price)) {
+    add.setAttribute('aria-label', 'В корзину: ' + item.name);
+    add.classList.add('tileAdd');
+    add.textContent = '';
+    const icon = byId('basket').querySelector('svg').cloneNode(true);
+    icon.classList.add('tileAddIcon');
+    add.append(node('span','В корзину','tileAddLabel'),icon);
+  }
+  bottom.append(node('strong',productPrice(item)),add);
   const heading = node('h3');
   heading.append(productLink(item,item.name,'productTitle'));
   info.append(node('small', [item.brand,item.color].filter(Boolean).join(' · ')),heading);
@@ -734,7 +1168,7 @@ function renderCart() {
   const byProductId = new Map(catalog.products.map(item => [item.id,item]));
   for (const [id, quantity] of cart) {
     const item = byProductId.get(id);
-    if (!item) continue;
+    if (!item || !hasCatalogPrice(item.price)) continue;
     count += quantity;
     total += item.price * quantity;
     const row = node('div', null, 'cartRow');
@@ -750,8 +1184,8 @@ function renderCart() {
       button.setAttribute('aria-label',label + ': ' + item.name);
       return button;
     };
-    controls.append(adjust(-1,'Уменьшить количество'),node('span',quantity),adjust(1,'Увеличить количество'));
-    row.append(node('span', item.name + ' · ' + money.format(item.price)), controls);
+    controls.append(adjust(-1,'Уменьшить количество'),node('span',quantity + ' шт.'),adjust(1,'Увеличить количество'));
+    row.append(node('span', item.name + ' · ' + productPrice(item)), controls);
     rows.push(row);
   }
   byId('basket').setAttribute('aria-label', count ? 'Корзина, товаров: ' + count : 'Корзина');
@@ -813,15 +1247,17 @@ for (const link of document.querySelectorAll('[data-consultation]')) {
 byId('search').addEventListener('input',() => {
   if (byId('search').value.trim()) {
     byId('category').value = '';
-    resetCatalogPrice();
     if (location.hash.startsWith(catalogHash)) history.replaceState(history.state,'','#catalog');
     refreshCatalog(true,'','');
     return;
   }
-  catalogPages = 1;
-  renderCatalog();
+  if (landingSelection) refreshCatalog(true);
+  else {
+    catalogPages = 1;
+    renderCatalog();
+  }
 });
-for (const id of ['color','type','priceRange','priceFrom','priceTo']) byId(id).addEventListener('input',() => {
+for (const id of ['color','type','priceFrom','priceTo']) byId(id).addEventListener('input',() => {
   catalogPages = 1;
   renderCatalog();
 });
@@ -832,20 +1268,9 @@ byId('catalogSort').addEventListener('change',() => {
   catalogPages = 1;
   renderCatalog();
 });
-const compactScreen = window.matchMedia('(max-width: 760px)');
-function setCompactSections() {
-  byId('showroomMapPanel').open = !compactScreen.matches;
-}
-setCompactSections();
-compactScreen.addEventListener('change',setCompactSections);
-const compactContacts = window.matchMedia('(max-width: 1080px)');
-function setContactLayout() {
-  byId('headerLocations').open = !compactContacts.matches;
-}
-setContactLayout();
-compactContacts.addEventListener('change',setContactLayout);
 const menuToggle = byId('mobileMenuToggle');
 const siteNav = byId('siteNav');
+byId('openPdfCatalogs').addEventListener('click',() => byId('pdfCatalogDialog').showModal());
 menuToggle.addEventListener('click',() => {
   const open = menuToggle.getAttribute('aria-expanded') !== 'true';
   menuToggle.setAttribute('aria-expanded',String(open));
@@ -856,6 +1281,7 @@ siteNav.addEventListener('click',event => {
   menuToggle.setAttribute('aria-expanded','false');
   siteNav.classList.remove('is-open');
 });
+byId('priceReset').addEventListener('click',clearCatalogPrice);
 byId('filterReset').addEventListener('click',() => {
   showSelection('');
   byId('search').focus({preventScroll:true});
@@ -887,7 +1313,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
   } catch {}
 }
 const reloadPage = savedPage?.hash === location.hash ? savedPage : null;
-const catalogFields = ['search','category','brand','collection','color','type','priceRange','priceFrom','priceTo','catalogSort'];
+const catalogFields = ['search','category','brand','collection','color','type','priceFrom','priceTo','catalogSort'];
 const shuffleSeed = reloadPage?.shuffleSeed ?? Math.floor(Math.random() * 2 ** 32);
 if (reloadPage) history.scrollRestoration = 'manual';
 
@@ -910,8 +1336,14 @@ window.addEventListener('pagehide', () => {
 });
 
 function restoreCatalogAfterReload(state) {
-  for (const id of ['search','category','priceRange','priceFrom','priceTo','catalogSort']) {
+  for (const id of ['search','category','priceFrom','priceTo','catalogSort']) {
     byId(id).value = state.filters[id] ?? '';
+  }
+  // Preserve price presets saved by earlier storefront versions.
+  const legacyBounds = {low:['','9999'],mid:['10000','30000'],high:['30001','']};
+  const previous = legacyBounds[state.filters.priceRange];
+  if (Array.isArray(previous)) {
+    [byId('priceFrom').value, byId('priceTo').value] = previous;
   }
   refreshCatalog(true,state.filters.collection,state.filters.brand);
   for (const id of ['color','type']) {
@@ -931,7 +1363,7 @@ async function loadPublishedCatalog() {
     productColorVariants = indexProductColorVariants(catalog.products);
     // Shuffle once per page load so pagination and resizing keep the same order.
     components = catalog.products.filter(componentCategory);
-    storefrontProducts = catalog.products.filter(item => !componentCategory(item));
+    storefrontProducts = catalog.products.filter(isStorefrontProduct);
     shuffledCatalogProducts = [...storefrontProducts];
     let random = shuffleSeed;
     for (let index = shuffledCatalogProducts.length - 1; index > 0; index--) {
@@ -944,6 +1376,7 @@ async function loadPublishedCatalog() {
     renderCart();
   } catch {
     catalogMessage = 'Не удалось загрузить каталог. Обновите страницу.';
+    if (landingSelection) return;
   }
   refreshCatalog();
 }
@@ -960,7 +1393,7 @@ let bannerTimer;
 
 function scheduleBanner() {
   clearTimeout(bannerTimer);
-  if (bannerPaused || reducedBannerMotion.matches || !byId('productPage').hidden || document.hidden || bannerTrack.contains(document.activeElement)) return;
+  if (landingSelection || bannerPaused || reducedBannerMotion.matches || !byId('productPage').hidden || document.hidden || bannerTrack.contains(document.activeElement)) return;
   bannerTimer = setTimeout(() => moveBanner((activeBanner + 1) % bannerCount), 5000);
 }
 function syncBanner() {
@@ -1009,7 +1442,7 @@ updateBannerPause();
 
 document.addEventListener('click',event => {
   if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (!event.target.closest('[data-home-link]')) return;
+  if (landingSelection || !event.target.closest('[data-home-link]')) return;
   event.preventDefault();
   catalogReturn = null;
   setCatalogSelection('','','');
@@ -1020,6 +1453,21 @@ document.addEventListener('click',event => {
 window.addEventListener('hashchange', syncProductRoute);
 syncProductRoute();
 loadPublishedCatalog().then(async () => {
+  if (new URLSearchParams(location.search).get('configurator') === 'zodiac') {
+    const notice = byId('zodiacConfigNotice');
+    const model = catalog.products.find(item => isZodiacConfiguratorModel(item) && item.sku === '132-SYS-BRB') ??
+      catalog.products.find(isZodiacConfiguratorModel);
+    if (!matchMedia('(min-width: 1024px)').matches) {
+      notice.textContent = 'Тестовый конфигуратор открыт для экранов шириной от 1024 px. Откройте ссылку на компьютере в широком окне.';
+      notice.hidden = false;
+    } else if (model) {
+      openZodiacConfigurator(model);
+    } else {
+      notice.textContent = 'Конфигуратор временно недоступен. Обновите страницу, чтобы повторить загрузку каталога.';
+      notice.hidden = false;
+    }
+  }
+
   productDataReady = true;
   const restore = reloadPage && reloadPage.hash === location.hash;
   if (restore) restoreCatalogAfterReload(reloadPage);

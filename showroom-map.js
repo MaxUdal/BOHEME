@@ -30,3 +30,10 @@ for (const link of document.querySelectorAll('[data-showroom-map]')) {
     button?.click();
   });
 }
+
+const compactMap = window.matchMedia('(max-width: 760px)');
+function resizeShowroomMap() {
+  document.getElementById('showroomMapPanel').open = !compactMap.matches;
+}
+resizeShowroomMap();
+compactMap.addEventListener('change', resizeShowroomMap);
