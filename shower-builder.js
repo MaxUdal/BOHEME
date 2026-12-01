@@ -1,4 +1,4 @@
-import {finishes,mountZodiacViewer} from './zodiac-viewer.js?v=9';
+import {finishes,mountZodiacViewer} from './zodiac-viewer.js?v=39';
 
 const steps = [
   {id:'color',label:'Цвет'},
@@ -49,17 +49,35 @@ const compatibility = new Map([
   ['124-T-5',{3:{spout:true}}],
 ]);
 
-function connectionFor({mixer,upper,spout}) {
-  const rules = compatibility.get(mixer?.kit);
-  const mode = upperModes.get(upper?.kit);
-  const rule = rules?.[mode];
+const mixerPositions = new Map([
+  ...['154-4','154-5','627','627-T-CTRL + 627-T'].map(kit => [kit,1]),
+  ...['154','134-2','135-2'].map(kit => [kit,2]),
+  ...['134-3','135-3','130-SYS','131-SYS','132-SYS','133-SYS'].map(kit => [kit,3]),
+]);
+
+function componentPositions({upper,hand,spout}) {
+  return (upper ? upperModes.get(upper.kit) ?? 1 : 0) + Number(Boolean(hand)) + Number(Boolean(spout));
+}
+
+function connectionFor(selection) {
+  const {mixer,upper,hand,spout} = selection;
   if (!mixer) return {};
-  if (mode && !rule) return {blocked:true};
-  if (spout && rules && !(mode ? rule.spout : Object.values(rules).some(row => row.spout))) {
+  const kit = mixer.kit;
+  const positions = componentPositions(selection);
+  const capacity = mixerPositions.get(kit) ?? Number(kit.match(/^(?:124(?:-T)?|624)-([2-5])(?:$| \+)/)?.[1]);
+  const sys = /^13[0-3]-SYS$/.test(kit);
+  const mode = upperModes.get(upper?.kit);
+  const rules = compatibility.get(kit);
+  const rule = rules?.[mode];
+  const cap = Boolean(rule?.cap && spout && hand);
+  const builtIn = sys ? 1 : kit === '154' ? 2 : 0;
+  const unused = Number(cap && kit === '124-5');
+  if (!positions || positions + builtIn + unused !== capacity ||
+      (sys && hand) || (mode && rules && !rule) ||
+      (spout && rule && (!rule.spout || !documentedSpouts.has(spout.kit)))) {
     return {blocked:true};
   }
-  if (mode && spout && !documentedSpouts.has(spout.kit)) return {blocked:true};
-  return {cap:Boolean(rule?.cap),confirmed:Boolean(rule)};
+  return {cap,confirmed:Boolean(rule)};
 }
 
 function modelOf(item,code) {
@@ -94,19 +112,34 @@ function resolveOptions(kit,color,mount) {
     [{items,color,mount,kit}];
 }
 
+function recolorChoice(choice,color) {
+  const items = choice.items.map(item => {
+    const model = modelOf(item,choice.color.code);
+    const candidates = color.models.get(model) ?? [];
+    const suffix = item.sku.trim().match(/\.\d+$/)?.[0] ?? '';
+    return candidates.find(candidate => (candidate.sku.trim().match(/\.\d+$/)?.[0] ?? '') === suffix);
+  });
+  return items.every(Boolean) ? {...choice,color,items} : null;
+}
+
 const currency = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
 const hasPrice = item => Number.isFinite(item.price) && item.price > 0 && Math.round(item.price) !== 1;
 const price = item => hasPrice(item) ? currency.format(item.price) + ' / шт.' : 'Цена по запросу';
 
 function productPhoto(item) {
   const frame = element('span',null,'showerPartPhoto');
-  frame.append(element('span','Нет фото'));
+  const fallback = element('span','Нет фото');
+  fallback.hidden = Boolean(item.photo);
+  frame.append(fallback);
   if (item.photo) {
     const img = element('img');
-    img.src = item.photo;
     img.alt = '';
     img.loading = 'lazy';
-    img.addEventListener('error',() => img.remove(),{once:true});
+    img.addEventListener('error',() => {
+      img.remove();
+      fallback.hidden = false;
+    },{once:true});
+    img.src = item.photo;
     frame.append(img);
   }
   return frame;
@@ -116,10 +149,15 @@ function runBuilder(colors) {
   const container = document.getElementById('showerSteps');
   const result = document.getElementById('showerResult');
   const list = document.getElementById('showerSelection');
+  const selectionPanel = document.getElementById('showerSelectionPanel');
+  const offerButton = document.getElementById('showerOfferButton');
+  const offerStatus = document.getElementById('showerOfferStatus');
+  let offerBusy = false;
   const sceneHost = document.getElementById('showerScene');
   let viewer;
   let color;
   let active = 'color';
+  let colorMessage = '';
   const selected = {};
 
   function chosenItems() {
@@ -136,80 +174,124 @@ function runBuilder(colors) {
   }
 
   function updatePreview() {
-    const parts = selected.upper || selected.hand || selected.spout || mixerIncludes('spout');
+    const positions = componentPositions(selected);
     const all = chosenItems();
+    selectionPanel.hidden = all.length === 0;
     list.replaceChildren(...all.map(item => {
       const row = element('li');
       const link = element('a',item.name);
       link.href = './#product=' + encodeURIComponent(item.id);
-      row.append(productPhoto(item),link,element('small','Арт. ' + item.sku));
+      row.append(productPhoto(item),link,element('small','Арт. ' + item.sku),
+        element('strong',price(item),'showerSelectionPrice'));
       return row;
     }));
     viewer?.update({mixerModel:selected.mixer?.kit,upperModel:selected.upper?.kit,
       handModel:selected.hand?.kit,handMount:selected.hand?.mount,
-      spoutModel:selected.spout?.kit,finishCode:color?.code || 'CR'});
-    const missingPart = mixerIncludes('hand') ? 'Выберите верхний душ или излив.' :
-      'Выберите верхний душ, ручную лейку или излив.';
+      spoutModel:selected.spout?.kit,finishCode:color?.code || 'CR',
+      bundledHand:mixerIncludes('hand'),bundledSpout:mixerIncludes('spout')});
     const connection = connectionFor(selected);
-    const state = !parts ? missingPart :
-      !selected.mixer ? 'Добавьте смеситель, чтобы собрать комплект.' :
-      connection.cap ? 'Для этого сочетания нужна заглушка на выход «Туман». Проверьте её наличие перед заказом.' :
-      connection.confirmed ? 'Выбранное подключение соответствует таблице совместимости.' :
-      'Состав комплекта собран. Совместимость по подключению нужно уточнить перед заказом.';
-    result.textContent = state + (all.length && all.every(hasPrice) ?
-      ' Стоимость выбранных товаров — ' + currency.format(all.reduce((sum,item) => sum + item.price,0)) + '.' : '');
+    const state = !positions ? '' :
+      !selected.mixer ? 'Требуемое число позиций: ' + positions + '. Выберите смеситель.' :
+      connection.cap ? 'Для этого сочетания нужна заглушка на выход «Туман».' :
+      'Состав комплекта собран.';
+    const total = all.length && all.every(hasPrice) ?
+      'Стоимость выбранных товаров — ' + currency.format(all.reduce((sum,item) => sum + item.price,0)) + '.' : '';
+    result.textContent = [state,total].filter(Boolean).join(' ');
+    result.hidden = !result.textContent;
+    offerButton.hidden = !viewer || !selected.mixer;
+    offerButton.disabled = offerBusy;
+    if (positions && selected.mixer) {
+      result.append(element('strong','Перед заказом уточните совместимость комплекта','showerOrderNotice'));
+    }
+  }
+
+  function focusStep(step) {
+    const button = container.querySelector('[data-step="' + step + '"]');
+    if (!button) return;
+    button.focus({preventScroll:true});
+    const {top,bottom} = button.getBoundingClientRect();
+    if (top < 12 || bottom > window.innerHeight) {
+      window.scrollBy(0,top-12);
+    }
   }
 
   function choose(step,choice) {
+    colorMessage = '';
     if (step === 'color') {
-      if (color && color !== choice) for (const key of Object.keys(selected)) delete selected[key];
-      color = choice;
+      const updated = {};
+      const missing = [];
+      for (const [key,current] of Object.entries(selected)) {
+        const replacement = recolorChoice(current,choice);
+        if (replacement) updated[key] = replacement;
+        else missing.push(current.items.map(item => item.sku).join(' + '));
+      }
+      if (missing.length) {
+        colorMessage = 'В отделке «' + choice.label + '» недоступны выбранные позиции: ' + missing.join(', ') + '.';
+      } else if (connectionFor(updated).blocked) {
+        colorMessage = 'В отделке «' + choice.label + '» нет совместимого варианта выбранного комплекта.';
+      } else {
+        Object.assign(selected,updated);
+        color = choice;
+      }
     } else if (choice) {
       color = choice.color;
       selected[step] = choice;
     } else {
       delete selected[step];
     }
-    for (const part of Object.keys(bundledParts)) {
-      if (mixerIncludes(part)) delete selected[part];
-    }
+    if (connectionFor(selected).blocked) delete selected.mixer;
     render();
-    container.querySelector('[data-step="' + step + '"]')?.focus({preventScroll:true});
+    focusStep(step);
   }
 
   function cardForChoice(step,choice,kit) {
     const card = element('button',null,'showerPart');
     card.type = 'button';
     const current = selected[step];
+    const compactHand = step === 'hand';
+    if (compactHand) card.className += ' showerHandCard';
     const duplicate = choice?.items.some(item => Object.entries(selected).some(([key,selectedChoice]) =>
       key !== step && selectedChoice.items.some(product => product.id === item.id)));
-    const next = {...selected,[step]:choice};
-    if (step === 'mixer') {
-      for (const part of Object.keys(bundledParts)) {
-        if (choice?.items.some(item => bundledParts[part].test(item.name))) delete next[part];
-      }
-    }
-    const blocked = choice && connectionFor(next).blocked;
-    card.disabled = !choice || Boolean(duplicate || blocked);
+    card.disabled = !choice || Boolean(duplicate);
     card.setAttribute('aria-pressed',String(Boolean(current && choice && current.kit === choice.kit &&
       current.mount === choice.mount && current.items[0].id === choice.items[0].id)));
     if (choice) {
-      for (const item of choice.items) card.append(productPhoto(item));
+      const photos = choice.items.length > 1 ? element('span',null,'showerKitPhotos') : card;
+      for (const item of choice.items) {
+        const photo = productPhoto(item);
+        if (compactHand && choice.mount === 'rail' && item.photo) {
+          photo.className += ' showerHandRail';
+        }
+        photos.append(photo);
+      }
+      if (photos !== card) card.append(photos);
       const caption = choice.items.length === 1 ? choice.items[0].sku : kit;
       card.append(element('strong',caption));
-      card.append(element('small',choice.items.map(item => item.name).join(' + ')));
+      const description = choice.items.map(item => item.name).join(' + ');
+      if (compactHand) card.title = description;
+      else card.append(element('small',description));
       if (!color) card.append(element('small',choice.color.label));
       if (duplicate) card.append(element('small','Уже выбрано в другой группе'));
-      else if (blocked) card.append(element('small','С выбранными деталями нет сочетания в таблице'));
-      else if (choice.items.length === 1) card.append(element('small',price(choice.items[0])));
+      else {
+        const cost = choice.items.length === 1 ? price(choice.items[0]) :
+          choice.items.every(hasPrice) ? currency.format(choice.items.reduce((sum,item) => sum + item.price,0)) :
+          'Цена по запросу';
+        card.append(element('strong',cost,'showerPartPrice'));
+      }
       card.addEventListener('click',() => choose(step,choice));
     } else {
-      card.append(element('strong',kit),element('small','Артикул недоступен в этой отделке или отсутствует в каталоге'));
+      const message = 'Артикул недоступен в этой отделке или отсутствует в каталоге';
+      if (compactHand) {
+        card.title = message;
+        card.append(element('span','—','showerHandPlaceholder'),element('strong',kit),element('small','Недоступно'));
+      } else card.append(element('strong',kit),element('small',message));
     }
     return card;
   }
 
   function render() {
+    const mixerAvailable = Boolean(selected.mixer || selected.upper || selected.hand || selected.spout);
+    if (!mixerAvailable && active === 'mixer') active = null;
     const visibleSteps = steps.filter(step => !mixerIncludes(step.id));
     container.replaceChildren(...visibleSteps.map(step => {
       const section = element('section',null,'showerStep');
@@ -219,23 +301,31 @@ function runBuilder(colors) {
       const button = element('button',step.label + (value ? ' · ' + value : ''),'showerStepToggle');
       button.type = 'button';
       button.dataset.step = step.id;
+      button.disabled = step.id === 'mixer' && !mixerAvailable;
+      if (button.disabled) button.title = 'Сначала выберите верхний душ, ручную лейку или излив.';
       button.setAttribute('aria-expanded',String(step.id === active));
       button.addEventListener('click',() => {
         active = active === step.id ? null : step.id;
         render();
-        container.querySelector('[data-step="' + step.id + '"]')?.focus({preventScroll:true});
+        focusStep(step.id);
       });
       heading.append(button);
       section.append(heading);
       if (step.id !== active) return section;
       if (step.id === 'color') {
+        if (colorMessage) {
+          const message = element('p',colorMessage,'showerBuilderResult');
+          message.setAttribute('role','status');
+          section.append(message);
+        }
         const cards = element('div',null,'showerPartGrid');
         for (const item of colors) {
           const card = element('button',null,'showerPart');
           card.type = 'button';
           card.setAttribute('aria-pressed',String(color === item));
           const swatch = element('span',null,'showerSwatch');
-          swatch.style.backgroundColor = '#' + finishes[item.code].toString(16).padStart(6,'0');
+          swatch.dataset.finish = item.code;
+          swatch.style.setProperty('--swatch-color','#' + finishes[item.code].toString(16).padStart(6,'0'));
           card.append(swatch,element('strong',item.label));
           card.addEventListener('click',() => choose('color',item));
           cards.append(card);
@@ -243,29 +333,95 @@ function runBuilder(colors) {
         section.append(cards);
         return section;
       }
+      let matchingMixers = 0;
       for (const group of groups[step.id]) {
-        if (group.label) section.append(element('h4',group.label));
-        const cards = element('div',null,'showerPartGrid');
+        const cards = element('div',null,step.id === 'hand' ? 'showerPartGrid showerHandGrid' : 'showerPartGrid');
         for (const kit of group.kits) {
           const choices = (color ? [color] : colors).flatMap(variant => resolveOptions(kit,variant,group.mount));
-          if (!choices.length) cards.append(cardForChoice(step.id,null,kit));
+          if (step.id === 'mixer') {
+            for (const option of choices) {
+              if (connectionFor({...selected,mixer:option}).blocked) continue;
+              cards.append(cardForChoice(step.id,option,kit));
+              matchingMixers++;
+            }
+          } else if (!choices.length) cards.append(cardForChoice(step.id,null,kit));
           else for (const option of choices) cards.append(cardForChoice(step.id,option,kit));
         }
-        const clear = element('button','Нет','showerPart');
-        clear.type = 'button';
-        clear.setAttribute('aria-pressed',String(!choice));
-        clear.addEventListener('click',() => choose(step.id,null));
-        cards.append(clear);
+        if (step.id === 'mixer' && !cards.childElementCount) continue;
+        if (group.label) section.append(element('h4',group.label));
         section.append(cards);
       }
-      if (step.id === 'hand') section.append(element('p','Шланг для лейки — металл. Штанга показана как вариант установки.'));
+      if (choice) {
+        const clear = element('button','Сбросить выбор','outline showerStepSkip');
+        clear.type = 'button';
+        clear.addEventListener('click',() => choose(step.id,null));
+        section.append(clear);
+      }
+      if (step.id === 'mixer' && !matchingMixers) {
+        section.append(element('p','Для выбранного комплекта в этой отделке подходящих смесителей нет.'));
+      }
+      if (step.id === 'hand') section.append(element('p','Шланг для лейки: металл. Штанга показана на схеме монтажа.'));
       return section;
     }));
     updatePreview();
   }
 
-  try { viewer = mountZodiacViewer(sceneHost,{builder:true}); }
+  try { viewer = mountZodiacViewer(sceneHost,{builder:true,actions:document.getElementById('showerSceneActions')}); }
   catch { sceneHost.replaceChildren(element('p','3D недоступно в этом браузере. Фото выбранных товаров появятся ниже.')); }
+  offerButton.addEventListener('click',async () => {
+    if (offerBusy || !viewer || !selected.mixer) return;
+    offerBusy = true;
+    offerButton.disabled = true;
+    offerStatus.textContent = '';
+    try {
+      const image = viewer.capture();
+      const products = chosenItems();
+      const items = products.map(item => ({
+        sku:item.sku,
+        name:item.name,
+        price:price(item),
+        availability:item.inStock ? 'В наличии' :
+          item.expectedStock ? 'Ожидается ' + item.expectedStock : 'Уточняйте наличие',
+      }));
+      const finish = color?.label;
+      const total = products.every(hasPrice) ?
+        'Итого — ' + currency.format(products.reduce((sum,item) => sum + item.price,0)) :
+        'Итоговая стоимость — по запросу';
+      const note = connectionFor(selected).cap ?
+        'Для этого сочетания нужна заглушка на выход «Туман». Перед заказом уточните совместимость комплекта.' :
+        'Перед заказом уточните совместимость комплекта.';
+      const {makeShowerOffer} = await import('./shower-offer.js?v=5');
+      const url = URL.createObjectURL(await makeShowerOffer({image,items,finish,total,note}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Коммерческое предложение.pdf';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url),30_000);
+    } catch {
+      offerStatus.textContent = 'Не удалось создать PDF. Попробуйте ещё раз.';
+    } finally {
+      offerBusy = false;
+      offerButton.disabled = false;
+    }
+  });
+  const wallFinish = document.getElementById('showerWallFinish');
+  const wallStatus = document.getElementById('showerWallStatus');
+  wallFinish.disabled = !viewer;
+  wallFinish.addEventListener('change',async () => {
+    const choice = wallFinish.value;
+    wallStatus.textContent = '';
+    try {
+      await viewer.setWallFinish(choice);
+    } catch {
+      if (wallFinish.value === choice) {
+        wallFinish.value = '';
+        await viewer.setWallFinish('');
+        wallStatus.textContent = 'Не удалось загрузить текстуру. Попробуйте выбрать её ещё раз.';
+      }
+    }
+  });
   render();
 }
 

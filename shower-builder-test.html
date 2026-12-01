@@ -3,11 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Тестовый подбор душевого комплекта Boheme</title>
+  <title>Подбор встроенного душевого комплекта Boheme</title>
   <link rel="stylesheet" href="style.css?v=141">
   <meta name="description" content="Новые товары и коллекции Boheme и Armadi Art в Нижнем Новгороде.">
+  <style>
+    .showerKitPhotos { display: flex; gap: 4px; }
+    .showerKitPhotos .showerPartPhoto { flex: 1 1 0; min-width: 0; height: 54px; font-size: .65rem; }
+    .showerKitPhotos img { height: 54px; }
+    .showerSelection li { grid-template-rows: auto 1fr auto auto; align-content: stretch; }
+    .showerSelectionPrice { text-align: center; }
+    .showerHandGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .showerHandCard { text-align: center; gap: 4px; }
+    .showerHandCard .showerPartPhoto, .showerHandPlaceholder {
+      height: 78px; border-radius: 6px; background: #f1efeb;
+    }
+    .showerHandCard .showerPartPhoto img { height: 78px; mix-blend-mode: multiply; }
+    .showerHandPlaceholder { display: grid; place-items: center; color: #766d64; font-size: 1.5rem; }
+    .showerHandRail { position: relative; }
+    .showerHandRail:has(img)::after {
+      content: ''; position: absolute; inset: 8px auto 8px 24%; width: 4px;
+      border-radius: 3px; background: linear-gradient(90deg, #666, #bbb, #666);
+      pointer-events: none;
+    }
+    @media (max-width: 530px) { .showerHandGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .showerOrderNotice { display: block; margin-top: 8px; }
+    .wrap.showerBuilder { width: min(calc(100% - 32px), 1680px); }
+    #showerScene canvas { height: clamp(540px, 85svh, 960px); }
+    @media (min-width: 851px) {
+      .showerBuilderLayout:not([hidden]) {
+        grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+        gap: clamp(16px, 1.8vw, 28px);
+      }
+      .showerBuilderControls .showerPartGrid:not(.showerHandGrid) {
+        grid-template-columns: repeat(auto-fill, minmax(min(108px, 100%), 1fr));
+      }
+      .showerBuilderControls .showerPartPhoto,
+      .showerBuilderControls .showerPartPhoto img { height: 78px; }
+    }
+    @media (max-width: 850px) {
+      #showerScene canvas { height: clamp(360px, 63svh, 540px); }
+    }
+    .showerWallControl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .showerWallControl select { max-width: 100%; padding: 6px 8px; }
+    #showerWallStatus:empty { display: none; }
+    #showerSelectionTitle { font: 600 1rem/1.3 var(--sans, sans-serif); margin: 12px 0 0; }
+    .showerSwatch[data-finish] {
+      height: 44px;
+      background: radial-gradient(ellipse at 30% 0%, #fff5, transparent 80%),
+        linear-gradient(168deg, transparent 45%, #0004), var(--swatch-color);
+      box-shadow: inset 0 1px 2px #fff3, inset 0 -1px 2px #0003;
+    }
+    .showerSwatch:is([data-finish="CR"], [data-finish="G"], [data-finish="SGM"], [data-finish="BR"]) {
+      background: linear-gradient(166deg, #0007 0%, #fff7 21%, #fff9 32%,
+        transparent 43%, #0007 53%, #0005 67%, #fff4 87%, #fff8 100%), var(--swatch-color);
+    }
+    .showerSwatch:is([data-finish="BRB"], [data-finish="CB"], [data-finish="NB"], [data-finish="MG"], [data-finish="GM"]) {
+      background: repeating-linear-gradient(0deg, #0001 0 1px, transparent 1px 3px, #fff1 3px 4px, transparent 4px 6px),
+        linear-gradient(158deg, #0004, #fff5 31%, transparent 58%, #0004 86%, #fff3), var(--swatch-color);
+    }
+    .showerStepSkip { padding: 6px 10px; font-size: .875rem; }
+    .zodiacViewerButtons button[hidden] { display: none; }
+    .zodiacViewerButtons button:last-child { white-space: nowrap; }
+    .showerSceneFrame { position: relative; }
+    .showerSceneActions {
+      position: absolute; inset: 20px 20px auto auto;
+      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+      max-width: calc(100% - 40px); pointer-events: none;
+    }
+    .showerSceneActions .showerSceneAction {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 40px; height: 40px; padding: 0; font-size: 1rem;
+      background: #fff; color: #302921; pointer-events: auto;
+    }
+    .showerSceneAction svg, .showerSceneEye::before {
+      width: 1.35em; height: 1.35em; flex: none;
+    }
+    .showerSceneEye::before {
+      content: ""; background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z' fill='none' stroke='black' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    .showerSceneActions .showerSceneAction[hidden], #showerOfferStatus:empty { display: none; }
+    @media (max-width: 530px) {
+      .showerSceneActions { inset: 12px 12px auto auto; max-width: calc(100% - 24px); }
+    }
+  </style>
   <meta name="robots" content="noindex, nofollow">
-  <script type="module" src="shower-builder.js?v=9"></script>
+  <script type="module" src="shower-builder.js?v=56"></script>
 <script defer src="header-contacts.js?v=1"></script></head>
 <body>
 <div id="top" class="headerContacts" aria-label="Адреса, часы работы и телефон шоурумов">
@@ -43,20 +124,45 @@
 </div>
 <main class="wrap showerBuilder">
   <a class="catalogReturn" href="./#top">Вернуться на главную</a>
-  <h1>Подбор душевого комплекта Boheme</h1>
-  <p class="showerBuilderIntro">Тестовая версия. Начните с любого элемента. Первый выбранный цвет применяется ко всему комплекту.</p>
+  <h1>Подбор встроенного душевого комплекта Boheme</h1>
   <p id="showerLoad" role="status">Загружаем каталог…</p>
   <div class="showerBuilderLayout" id="showerLayout" hidden>
     <section class="showerBuilderVisual" aria-labelledby="showerSceneTitle">
       <h2 id="showerSceneTitle">Интерактивная схема 3D</h2>
-      <div id="showerScene" class="zodiacViewer"><p>Загружаем 3D…</p></div>
-      <p class="zodiacViewerCaption">3D показывает расположение деталей и примерный оттенок. Точный внешний вид показан на фото артикулов ниже.</p>
-      <ul class="showerSelection" id="showerSelection" aria-label="Выбранные товары"></ul>
+      <label class="showerWallControl" for="showerWallFinish">
+        Выбрать плитку на стене
+        <select id="showerWallFinish" disabled>
+          <option value="">Однотонная стена</option>
+          <option value="stone">Светлый мрамор и камень</option>
+          <option value="dark-marble">Темный мрамор и камень</option>
+          <option value="wood">Под дерево</option>
+          <option value="cotto">«кабанчик» мелкий формат Cotto</option>
+          <option value="verde">«кабанчик» мелкий формат Verde</option>
+          <option value="blue">«кабанчик» мелкий формат Blue</option>
+        </select>
+      </label>
+      <p id="showerWallStatus" role="status"></p>
+      <div class="showerSceneFrame">
+        <div id="showerScene" class="zodiacViewer"><p>Загружаем 3D…</p></div>
+        <div id="showerSceneActions" class="showerSceneActions">
+          <button id="showerOfferButton" type="button" class="outline showerSceneAction" title="Скачать КП в PDF" aria-label="Скачать КП в PDF" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 10V3h9l5 5v2m-5-7v5h5M5 19v2h14v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <text x="12" y="16.5" text-anchor="middle" fill="currentColor" font-size="7.5" font-weight="700" font-family="system-ui, sans-serif">PDF</text>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="showerSelectionPanel" hidden>
+        <h3 id="showerSelectionTitle">Выбранные товары</h3>
+        <ul class="showerSelection" id="showerSelection" aria-labelledby="showerSelectionTitle"></ul>
+      </div>
+      <p id="showerResult" class="showerBuilderResult" role="status" hidden></p>
     </section>
     <section class="showerBuilderControls" aria-labelledby="showerStepsTitle">
       <h2 id="showerStepsTitle">Выбор элементов</h2>
       <div id="showerSteps"></div>
-      <p id="showerResult" class="showerBuilderResult" role="status"></p>
+      <p id="showerOfferStatus" role="status"></p>
     </section>
   </div>
 </main>

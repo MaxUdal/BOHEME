@@ -1,0 +1,67 @@
+.showerConfiguratorBanner { min-height: clamp(290px,32vw,390px); }
+.showerConfiguratorBanner {
+  display: grid;
+  margin-block: 14px 0;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 14px;
+  background: #302921;
+  color: #faf6ef;
+}
+.catalogLanding .showerConfiguratorBanner { display: none; }
+.showerConfiguratorBanner + #shopfront { margin-block-start: 14px; }
+.showerConfiguratorMedia { position: relative; background: #211a14; }
+.showerConfiguratorMedia img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.showerConfiguratorHotspots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.showerConfiguratorHotspots path {
+  fill: #ffdb8d;
+  stroke: #ffe5ad;
+  stroke-width: 2px;
+  opacity: 0;
+  pointer-events: fill;
+  transition: opacity .16s ease;
+}
+.showerConfiguratorHotspots g:hover > path {
+  fill-opacity: .18;
+  opacity: 1;
+  filter: drop-shadow(0 0 8px #fcd18d);
+}
+.showerConfiguratorHint { opacity: 0; transition: opacity .16s ease; }
+.showerConfiguratorHotspots g:hover > .showerConfiguratorHint { opacity: 1; }
+.showerConfiguratorHint rect { fill: #241d17; stroke: #b89a6f; }
+.showerConfiguratorHint text { fill: #fff3da; font: 600 20px system-ui, sans-serif; }
+@media (hover: none) { .showerConfiguratorHotspots { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .showerConfiguratorHotspots path, .showerConfiguratorHint { transition: none; }
+}
+.showerConfiguratorCopy { align-self: center; padding: 26px clamp(20px, 4vw, 64px); }
+.showerConfiguratorCopy h2 { font-size: clamp(1.7rem, 3.2vw, 3.2rem); line-height: 1.08; }
+.showerConfiguratorCopy p { max-width: 37ch; margin: 16px 0 24px; color: #eee5d9; line-height: 1.55; }
+.showerConfiguratorCopy .button { background: #f0dfc4; color: #302921; border-color: #f0dfc4; }
+.showerConfiguratorCopy .button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+.catalogConfiguratorLink { margin: 0 0 18px; }
+@media (max-width: 760px) {
+  .showerConfiguratorBanner { grid-template-columns: 1fr; min-height: 0; }
+  .showerConfiguratorMedia { min-height: clamp(122px, 38vw, 220px); }
+  .showerConfiguratorCopy { padding: 14px 16px; }
+  .showerConfiguratorCopy p { margin: 8px 0 12px; }
+}
+.showerConfiguratorButton {
+  display: inline-flex;
+  align-items: center;
+  gap: .55em;
+}
+.showerConfiguratorButton::before {
+  content: "";
+  flex: 0 0 1.25em;
+  height: 1.25em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round' d='M12 2.5 21 7.5v9l-9 5-9-5v-9zM3 7.5l9 5 9-5m-9 5v9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
