@@ -45,6 +45,7 @@ function addToCart(item) {
   toast('Товар добавлен в корзину');
 }
 const productHash = '#product=';
+const initialProductId = document.body.dataset.productId;
 const catalogHash = '#catalog?';
 const storefrontTitle = document.title;
 const landingSelection = document.body.classList.contains('catalogLanding') ? document.body.dataset : null;
@@ -53,6 +54,7 @@ let productDataReady = false;
 let catalogReturn = null;
 let productActionsObserver;
 let productColorVariants = new Map();
+let currentProductGallery = null;
 
 const finishSkuCodes = {
   antracite: ['ant', 'an'], capucino: ['cp'], coffee: ['c'],
@@ -101,8 +103,10 @@ function indexProductColorVariants(products) {
 
 function productLink(item, label, className) {
   const link = node('a',label,className);
-  link.href = productHash + encodeURIComponent(item.id);
-  link.addEventListener('click',event => {
+  const hash = productHash + encodeURIComponent(item.id);
+  const path = document.body.hasAttribute('data-product-pages') && catalogProductPath(item);
+  link.href = path || hash;
+  if (!path) link.addEventListener('click',event => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || document.body.classList.contains('productRoute')) return;
     catalogReturn = {hash:window.location.hash,top:window.scrollY};
   });
@@ -118,7 +122,7 @@ function catalogLink(brand, collection = '', category = '') {
 function syncProductRoute() {
   const hash = window.location.hash;
   const informationPage = {
-    '#home':landingSelection ? './' : '',
+    '#home':landingSelection || initialProductId ? './' : '',
     '#about':'about.html',
     '#showrooms':'showrooms.html',
     '#warranty':'warranty.html',
@@ -132,22 +136,46 @@ function syncProductRoute() {
   }
   const page = byId('productPage');
   const wasOpen = !page.hidden;
-  const isProduct = hash.startsWith(productHash);
+  const directProduct = !hash && initialProductId;
+  let legacyId = '';
+  if (hash.startsWith(productHash)) {
+    try { legacyId = decodeURIComponent(hash.slice(productHash.length)); } catch {}
+  }
+  const isProduct = Boolean(directProduct) || hash.startsWith(productHash);
   page.hidden = !isProduct;
   document.body.classList.toggle('productRoute',isProduct);
   document.title = storefrontTitle;
   productActionsObserver?.disconnect();
   if (isProduct) {
-    const item = catalog.products.find(product => productHash + encodeURIComponent(product.id) === hash);
+    const item = catalog.products.find(product => product.id === (directProduct || legacyId));
+    if (item && legacyId && document.body.hasAttribute('data-product-pages')) {
+      const path = catalogProductPath(item);
+      if (path) {
+        location.replace(path);
+        return;
+      }
+    }
+    if (directProduct && !item) return;
     byId('productBreadcrumbs').hidden = !item;
     if (item) {
       const back = byId('catalogReturn');
-      back.hidden = !catalogReturn;
-      if (catalogReturn) back.href = catalogReturn.hash || '#';
+      back.hidden = !catalogReturn && !directProduct;
+      if (directProduct) {
+        back.href = catalogPagePath(item.category) || '/#catalog';
+        const previous = document.referrer && new URL(document.referrer);
+        if (previous?.origin === location.origin && /^(?:\/|\/index\.html|\/catalog-[^/]+\.html|\/collection-[^/]+\.html)$/.test(previous.pathname)) {
+          back.href = previous.pathname + previous.search;
+          back.onclick = event => {
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || history.length < 2) return;
+            event.preventDefault();
+            history.back();
+          };
+        }
+      } else if (catalogReturn) back.href = catalogReturn.hash || '#';
       const restoreVariantFocus = document.activeElement?.classList.contains('colorVariant');
       renderProductPage(item);
       if (restoreVariantFocus) page.querySelector('.colorVariant[aria-current="true"]')?.focus({preventScroll:true});
-      document.title = item.name + ' — Boheme и Armadi Art';
+      if (!directProduct) document.title = item.name + ' — Boheme и Armadi Art';
     } else {
       const title = node('h1',productDataReady ? 'Товар не найден' : 'Загружаем карточку…');
       title.id = 'detailTitle';
@@ -278,6 +306,11 @@ function matchingGlowPedestals(item) {
 }
 
 function matchingAccessories(item) {
+  const hookSku = item.brand === 'Boheme' && curtainHookByRail.get(item.sku?.trim());
+  if (hookSku) {
+    return catalog.products.filter(candidate =>
+      candidate.brand === item.brand && candidate.sku?.trim() === hookSku);
+  }
   if (!['Смесители','Душевые гарнитуры'].includes(item.category)) return [];
   const normalize = value => value?.trim().replace(/\s+/g,' ').toLowerCase();
   const collectionKey = value => normalize(value)?.replace(/\s*\/\s*/g,'/');
@@ -295,7 +328,7 @@ function matchingAccessories(item) {
   const zodiacShowerPartSku = /^(?:420-2|422-HND|422-SET|625)-[A-Z]+$/i;
   const showerPartName = /^(?:излив zodiac|лейка верхняя fusion|потолочный душ (?:2-х позиционный|(?:квадратный|круглый) 3-х функциональный))(?![\p{L}\p{N}])/u;
   for (const accessory of catalog.products) {
-    if (accessory.id === item.id || accessory.brand !== item.brand || normalize(accessory.color) !== color || isBohemeCleaner(accessory)) continue;
+    if (accessory.id === item.id || accessory.brand !== item.brand || normalize(accessory.color) !== color || isBohemeCleaner(accessory) || isCurtainHook(accessory)) continue;
     if (accessory.category === 'Аксессуары') {
       byCollection.get(collectionKey(accessory.collection))?.push(accessory);
     } else if (includeShowerParts && accessory.category === 'Душевые гарнитуры' &&
@@ -314,7 +347,7 @@ function matchingAccessories(item) {
   return [...byCollection.values()].flat().concat(showerParts);
 }
 
-function renderProductGallery(item) {
+function renderProductGallery(item, initialPhoto) {
   const photos = [item.photo, ...(item.photos || [])].filter(Boolean);
   const media = photos.map((url,index) => ({
     url, label: (index === 0 && item.photo ? 'Основное фото' : 'Фото ' + (index + 1)) + ' — ' + item.name,
@@ -347,8 +380,10 @@ function renderProductGallery(item) {
   }
 
   function selectPhoto(index, button) {
-    const image = node('img',null,'detailPhoto');
-    image.src = media[index].url;
+    const image = index === 0 && initialPhoto?.getAttribute('src') === media[index].url
+      ? initialPhoto : node('img',null,'detailPhoto');
+    initialPhoto = null;
+    if (image.getAttribute('src') !== media[index].url) image.src = media[index].url;
     image.alt = item.name;
     const enlarge = action(null,() => openProductMedia(media,index),'mediaZoom');
     enlarge.setAttribute('aria-label','Увеличить фото: ' + item.name);
@@ -648,6 +683,8 @@ function renderProductPage(item) {
   const info = node('div',null,'detailInfo');
   info.append(title);
   if (item.sku) info.append(node('p','Арт. ' + item.sku,'productSku'));
+  const description = productDescription(item);
+  if (description) info.append(node('p',description,'landingIntro'));
   const colors = renderProductColors(item);
   if (colors) info.append(colors);
   const actions = node('div',null,'detailActions');
@@ -682,7 +719,13 @@ function renderProductPage(item) {
     info.append(link);
   }
   const layout = node('div',null,'productLayout');
-  const gallery = renderProductGallery(item);
+  const mediaKey = JSON.stringify([item.id,item.photo,item.photos,item.diagram,item.videos]);
+  if (currentProductGallery?.key !== mediaKey) {
+    const initialPhoto = item.id === initialProductId && !currentProductGallery
+      ? byId('productDetail').querySelector('.galleryStage .detailPhoto') : null;
+    currentProductGallery = {key:mediaKey,node:renderProductGallery(item,initialPhoto)};
+  }
+  const gallery = currentProductGallery.node;
   const glowPedestals = matchingGlowPedestals(item);
   if (glowPedestals.length === 1) {
     const pedestal = glowPedestals[0];
@@ -1074,6 +1117,7 @@ function renderCatalog() {
     sourceProducts = shuffledCatalogProducts;
   }
   const candidates = sourceProducts.filter(item => (
+    !isCurtainHook(item) &&
     (!selectedBrand || item.brand === selectedBrand) &&
     (!category || item.category === category) &&
     (fixedCollection
@@ -1307,7 +1351,7 @@ new ResizeObserver(() => {
 
 const reloadStorageKey = 'storefront-reload:' + location.pathname;
 let savedPage = null;
-if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+if (['reload','back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type)) {
   try {
     savedPage = JSON.parse(sessionStorage.getItem(reloadStorageKey));
   } catch {}
@@ -1451,6 +1495,18 @@ document.addEventListener('click',event => {
 });
 
 window.addEventListener('hashchange', syncProductRoute);
+const initialProductData = byId('initialProductData');
+if (initialProductData && initialProductId) {
+  try {
+    const item = JSON.parse(initialProductData.textContent);
+    if (item.id === initialProductId) {
+      catalog = {products:[item]};
+      renderCart();
+    }
+  } catch {
+    // The full catalog is still requested below.
+  }
+}
 syncProductRoute();
 loadPublishedCatalog().then(async () => {
   if (new URLSearchParams(location.search).get('configurator') === 'zodiac') {
@@ -1471,7 +1527,7 @@ loadPublishedCatalog().then(async () => {
   productDataReady = true;
   const restore = reloadPage && reloadPage.hash === location.hash;
   if (restore) restoreCatalogAfterReload(reloadPage);
-  if (location.hash.startsWith(productHash) || (!restore && location.hash.startsWith(catalogHash))) syncProductRoute();
+  if (initialProductId || location.hash.startsWith(productHash) || (!restore && location.hash.startsWith(catalogHash))) syncProductRoute();
   if (!restore) return;
   await document.fonts.ready;
   window.requestAnimationFrame(() => {

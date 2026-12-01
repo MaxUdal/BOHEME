@@ -16,7 +16,7 @@ const finishMaterials = {
   B:matteCoating, MW:matteCoating, W:matteCoating,
 };
 
-export function mountZodiacViewer(host,{builder = false, actions = null} = {}) {
+export function mountZodiacViewer(host,{builder = false, unoMixerModels = null, actions = null} = {}) {
   const renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
   renderer.setClearColor(0xe9e4dc);
@@ -414,6 +414,37 @@ export function mountZodiacViewer(host,{builder = false, actions = null} = {}) {
       box(group,.013,.007,.005,finish,x,y+radius*.67,.184);
     }
   }
+  const unoGeometries = new Map();
+  const unoMarkings = new Map();
+  function addUnoControl(group,sku,y) {
+    const source = unoMixerModels?.[sku];
+    if (!source) return false;
+    if (!unoGeometries.has(sku)) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(source.positions,3));
+      geometry.setAttribute('normal',new THREE.Float32BufferAttribute(source.normals,3));
+      geometry.setIndex(source.indices);
+      geometry.scale(mm(1000),mm(1000),mm(1000));
+      unoGeometries.set(sku,geometry);
+      if (sku !== '627') {
+        const texture = new THREE.TextureLoader().load(
+          new URL(`./uno-markings-${sku}.jpg`,import.meta.url).href,
+          () => { if (!disposed) draw(); },
+        );
+        const material = new THREE.MeshBasicMaterial({
+          color:0xd9d6cd,alphaMap:texture,alphaTest:.35,toneMapped:false,
+        });
+        unoMarkings.set(sku,{texture,material});
+      }
+    }
+    mesh(group,unoGeometries.get(sku),finish,0,y,0);
+    const markings = unoMarkings.get(sku);
+    if (markings) {
+      const print = mesh(group,new THREE.CircleGeometry(mm(39),64),markings.material,0,y,mm(3.3));
+      print.castShadow = false;
+    }
+    return true;
+  }
   const tech = mixerGroup('154');
   const oval = new THREE.Shape();
   oval.absellipse(0,0,.145,.265,0,Math.PI*2,false,0);
@@ -436,6 +467,7 @@ export function mountZodiacViewer(host,{builder = false, actions = null} = {}) {
   }
   for (const code of ['154-4','154-5','627']) {
     const group = mixerGroup(code);
+    if (code === '627' && addUnoControl(group,code,0)) continue;
     if (code === '154-5') {
       box(group,.39,.39,.042,finish,0,0,.043);
       box(group,.15,.15,.114,finish,0,0,.116);
@@ -459,6 +491,7 @@ export function mountZodiacViewer(host,{builder = false, actions = null} = {}) {
       const parts = (prefix+tail).split(' + ');
       parts.forEach((part,i) => {
         const y = ((parts.length-1)/2-i)*.29;
+        if (addUnoControl(group,part,y)) return;
         cylinder(group,.109,.038,0,y,.045,'z');
         control(group,0,y,{radius:.075,lever:part === '627',thermostat:part === '627-T'});
       });
@@ -870,6 +903,10 @@ export function mountZodiacViewer(host,{builder = false, actions = null} = {}) {
       tileTextures.clear();
       observer.disconnect();
       geometries.forEach(geometry => geometry.dispose());
+      unoMarkings.forEach(({texture,material}) => {
+        texture.dispose();
+        material.dispose();
+      });
       for (const material of [finish,dark,showerNozzles,cellLattice,wall,...tileWalls]) material.dispose();
       ceilingMaterial?.dispose();
       placeholderMaterial?.dispose();

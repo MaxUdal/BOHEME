@@ -1,4 +1,5 @@
-import {finishes,mountZodiacViewer} from './zodiac-viewer.js?v=39';
+import unoMixerModels from './uno-mixer-models.js?v=1';
+import {finishes,mountZodiacViewer} from './zodiac-viewer.js?v=40';
 
 const steps = [
   {id:'color',label:'Цвет'},
@@ -180,7 +181,7 @@ function runBuilder(colors) {
     list.replaceChildren(...all.map(item => {
       const row = element('li');
       const link = element('a',item.name);
-      link.href = './#product=' + encodeURIComponent(item.id);
+      link.href = (document.body.hasAttribute('data-product-pages') && catalogProductPath(item)) || './#product=' + encodeURIComponent(item.id);
       row.append(productPhoto(item),link,element('small','Арт. ' + item.sku),
         element('strong',price(item),'showerSelectionPrice'));
       return row;
@@ -366,7 +367,7 @@ function runBuilder(colors) {
     updatePreview();
   }
 
-  try { viewer = mountZodiacViewer(sceneHost,{builder:true,actions:document.getElementById('showerSceneActions')}); }
+  try { viewer = mountZodiacViewer(sceneHost,{builder:true,unoMixerModels,actions:document.getElementById('showerSceneActions')}); }
   catch { sceneHost.replaceChildren(element('p','3D недоступно в этом браузере. Фото выбранных товаров появятся ниже.')); }
   offerButton.addEventListener('click',async () => {
     if (offerBusy || !viewer || !selected.mixer) return;

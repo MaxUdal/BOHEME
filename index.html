@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Сантехника Boheme, мебель для ванной Armadi Art и консультация по подбору."><title>Boheme и Armadi Art — сантехника и мебель для ванной</title><link rel="stylesheet" href="style.css?v=139"><script defer src="catalog-pages.js?v=7"></script><script defer src="app.js?v=128"></script><script defer src="header-contacts.js?v=1"></script><link rel="stylesheet" href="./shower-configurator-banner.css"></head>
-<body>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Каталог сантехники Boheme и мебели для ванной Armadi Art. Подберите встроенный душевой комплект в 3D или посетите один из двух шоурумов в Нижнем Новгороде."><title>Сантехника Boheme и мебель Armadi Art в Нижнем Новгороде</title><link rel="stylesheet" href="style.css?v=store-navigation-1"><script defer src="catalog-pages.js?v=11"></script><script defer src="app.js?v=133"></script><script defer src="header-contacts.js?v=1"></script><link rel="canonical" href="https://maxudal.github.io/BOHEME/"></head>
+<body data-product-pages>
 <div id="top" class="headerContacts" aria-label="Адреса, часы работы и телефон шоурумов">
   <div class="headerCity"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><div><strong>г. Нижний Новгород</strong><a class="headerContactNote" href="showrooms.html">2 шоурума</a></div></div>
   <details class="headerLocations" id="headerLocations" open>
@@ -57,6 +57,10 @@
   <div id="productDetail"></div>
 </section>
 <section id="home" class="wrap brandBanners" aria-label="Баннеры брендов">
+  <nav class="storeQuickLinks" aria-label="Быстрый переход">
+    <a class="button" href="#catalog">Открыть каталог</a>
+    <a class="button showerConfiguratorButton" href="./shower-builder.html">Собрать встроенный комплект в 3D</a>
+  </nav>
   <div class="bannerTrack" id="bannerTrack" tabindex="0" aria-label="Листайте баннеры брендов">
     <section class="hero" aria-label="Boheme">
       <div class="heroCopy">
@@ -85,6 +89,10 @@
       <span class="bannerPauseIcon" aria-hidden="true"></span>
     </button>
   </div>
+</section>
+<section id="shopfront" class="wrap" aria-labelledby="shopfrontTitle" hidden>
+  <div class="sectionHead"><h2 id="shopfrontTitle">Категории</h2><a href="#catalog" id="shopfrontAll">Весь ассортимент</a></div>
+  <div id="shopfrontCategories" class="shopfrontCategories"></div>
 </section>
 <section class="wrap showerConfiguratorBanner" aria-labelledby="showerConfiguratorTitle">
   <div class="showerConfiguratorMedia">
@@ -119,12 +127,8 @@
   <div class="showerConfiguratorCopy">
     <h2 id="showerConfiguratorTitle">Встроенный душевой комплект в 3D</h2>
     <p>Подберите верхний душ, ручную лейку, излив и смеситель. Примерьте разные отделки и плитку к собранному комплекту и узнайте его стоимость.</p>
-    <a class="button showerConfiguratorButton" href="./shower-builder-test.html">Собрать встроенный комплект в 3D</a>
+    <a class="button showerConfiguratorButton" href="./shower-builder.html">Собрать встроенный комплект в 3D</a>
   </div>
-</section>
-<section id="shopfront" class="wrap" aria-labelledby="shopfrontTitle" hidden>
-  <div class="sectionHead"><h2 id="shopfrontTitle">Категории</h2><a href="#catalog" id="shopfrontAll">Весь ассортимент</a></div>
-  <div id="shopfrontCategories" class="shopfrontCategories"></div>
 </section>
 <section id="catalog" class="wrap"><div class="catalogHead">
   <img id="catalogCategoryPhoto" alt="" hidden>
@@ -156,9 +160,7 @@
 <section id="brands" class="wrap">
   <div class="sectionHead"><h2>Каталоги брендов</h2><a id="allProducts" href="#catalog">Весь ассортимент</a></div>
   <div id="brandCards" class="brands brandDirectories"></div>
-</section>
-
-</main>
+</section></main>
 <footer class="storeFooter">
   <div class="wrap storeFooterGrid">
     <div class="storeFooterBrand">
